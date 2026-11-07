@@ -13,6 +13,8 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <poll.h>
+#include <sys/time.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -69,6 +71,10 @@ static curl_socket_t public_image_socket(void *data,
 #define MAX_REQUEST 16384
 #define MAX_HEADERS 32768
 #define MAX_WORKERS 8
+#define MAX_REQUEST_WORKERS (MAX_WORKERS + 4)
+#define REQUEST_TIMEOUT_MS 10000
+#define TRANSFER_IDLE_MS 30000
+#define SEND_TIMEOUT_SECONDS 15
 #define WORKER_STACK (256U * 1024U)
 
 typedef struct {
@@ -79,6 +85,7 @@ typedef struct {
 	int fd;
 	int started;
 	int status;
+	uint64_t last_upstream_ms;
     sb_http_trace trace;
 
 	char headers[MAX_HEADERS + 1];
@@ -94,7 +101,37 @@ typedef struct {
 
 static pthread_mutex_t worker_lock = PTHREAD_MUTEX_INITIALIZER;
 static int active_workers = 0;
+static int active_transfers = 0;
 static const char *ca_bundle = NULL;
+
+static uint64_t monotonic_ms(void)
+{
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000 + (unsigned)now.tv_nsec / 1000000;
+}
+
+static unsigned timeout_ms(unsigned normal)
+{
+#ifdef SB_PROXY_TESTING
+	const char *value = getenv("SB_PROXY_TEST_TIMEOUT_MS");
+	if (value && atoi(value) > 0)
+		return (unsigned)atoi(value);
+#endif
+	return normal;
+}
+
+static int transfer_progress(void *opaque, curl_off_t total, curl_off_t received,
+                             curl_off_t upload_total, curl_off_t uploaded)
+{
+	transfer_ctx *ctx = opaque;
+	unsigned char byte;
+	(void)total; (void)received; (void)upload_total; (void)uploaded;
+	ssize_t n = recv(ctx->fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+	if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+		return 1;
+	return monotonic_ms() - ctx->last_upstream_ms >= timeout_ms(TRANSFER_IDLE_MS);
+}
 
 /* -------------------------------------------------------------------------
  * Logging
@@ -400,6 +437,7 @@ static size_t header_cb(char *data, size_t size, size_t count, void *opaque)
 {
 	transfer_ctx *ctx = opaque;
 	size_t length = size * count;
+	ctx->last_upstream_ms = monotonic_ms();
 
 	/*
 	 * A new HTTP status line also occurs for redirects and
@@ -510,6 +548,7 @@ static size_t body_cb(char *data, size_t size, size_t count, void *opaque)
 {
 	transfer_ctx *ctx = opaque;
 	size_t length = size * count;
+	ctx->last_upstream_ms = monotonic_ms();
 	if (ctx->svg_redirect)
 		return 0;
 
@@ -553,8 +592,15 @@ receive_request(int fd, char *request, size_t capacity, size_t *length_out)
 	size_t length = 0;
 
 	request[0] = '\0';
+	uint64_t deadline = monotonic_ms() + timeout_ms(REQUEST_TIMEOUT_MS);
 
 	while (length < capacity - 1) {
+		uint64_t now = monotonic_ms();
+		if (now >= deadline) return -1;
+		struct pollfd ready = {fd, POLLIN, 0};
+		int rc = poll(&ready, 1, (int)(deadline - now));
+		if (rc < 0 && errno == EINTR) continue;
+		if (rc <= 0) return -1;
 		ssize_t n =
 			recv(fd, request + length, capacity - 1 - length, 0);
 
@@ -734,6 +780,9 @@ static void configure_curl(CURL *curl,
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
 
 	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transfer_progress);
+	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, transfer);
+	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 
 	/* Legacy RSA is permitted only with authenticated AES-GCM encryption;
 	 * modern defaults remain preferred. This does not change TLS versions. */
@@ -875,6 +924,7 @@ static void *worker_main(void *opaque)
 	int received;
 	int is_head;
 	int artwork = 0, plain_http = 0, hls = 0;
+	int transfer_slot = 0;
 	unsigned width = 0, height = 0, web_port = 0;
 	const char *source_target = target;
 
@@ -889,6 +939,9 @@ static void *worker_main(void *opaque)
 	struct timespec end;
 
 	free(arg);
+	unsigned send_ms = timeout_ms(SEND_TIMEOUT_SECONDS * 1000);
+	struct timeval send_timeout = {send_ms / 1000, (send_ms % 1000) * 1000};
+	(void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
 
 	/*
 	 * Receive and validate the client's HTTP request.
@@ -929,6 +982,18 @@ static void *worker_main(void *opaque)
 	if (!strcmp(target, "/health")) {
 		(void)send_health_response(fd, is_head);
 
+		goto done;
+	}
+
+	/* Reserve worker capacity for health and other local requests. */
+	pthread_mutex_lock(&worker_lock);
+	if (active_transfers < MAX_WORKERS) {
+		active_transfers++;
+		transfer_slot = 1;
+	}
+	pthread_mutex_unlock(&worker_lock);
+	if (!transfer_slot) {
+		send_error(fd, 503, "Service Unavailable");
 		goto done;
 	}
 
@@ -1012,6 +1077,7 @@ static void *worker_main(void *opaque)
 	}
 
 	memset(&transfer, 0, sizeof(transfer));
+	transfer.last_upstream_ms = monotonic_ms();
 
 	transfer.fd = fd;
     char parent_trace[80];
@@ -1133,6 +1199,11 @@ done:
 	curl_slist_free_all(headers);
 
 	close(fd);
+	if (transfer_slot) {
+		pthread_mutex_lock(&worker_lock);
+		active_transfers--;
+		pthread_mutex_unlock(&worker_lock);
+	}
 	release_worker();
 
 	return NULL;
@@ -1341,10 +1412,11 @@ int main(int argc, char **argv)
 		 */
 		pthread_mutex_lock(&worker_lock);
 
-		if (active_workers >= MAX_WORKERS) {
+		if (active_workers >= MAX_REQUEST_WORKERS) {
 			pthread_mutex_unlock(&worker_lock);
 
-			send_error(fd, 503, "Service Unavailable");
+			static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+			(void)send(fd, busy, sizeof(busy) - 1, MSG_NOSIGNAL | MSG_DONTWAIT);
 
 			close(fd);
 			continue;
