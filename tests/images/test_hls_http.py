@@ -423,15 +423,14 @@ with tempfile.TemporaryDirectory() as temporary:
                 assert local_get(f'/hls-meta/{identity}?after=0')[0]==200
                 blocked=[]
                 try:
-                    # Existing pool exhaustion still rejects excess work;
-                    # releasing unrelated readers restores service while the
-                    # two bounded metadata waits remain alive.
+                    # Partial requests cannot consume the capacity reserved
+                    # beyond the eight transfer workers.
                     for _ in range(4):
                         peer=socket.create_connection(('127.0.0.1',port),timeout=5)
                         peer.sendall(b'GET /health HTTP/1.1\r\nHost: localhost\r\n')
                         blocked.append(peer)
                     time.sleep(.2)
-                    assert local_get('/health')[0]==503
+                    assert local_get('/health')[0]==200
                 finally:
                     for peer in blocked:peer.close()
                 time.sleep(.2)

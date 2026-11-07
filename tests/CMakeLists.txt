@@ -168,6 +168,8 @@ if(NOT WIN32)
       target_link_libraries(sbproxy_test PRIVATE CURL::libcurl Threads::Threads)
       add_test(NAME proxy_tls_integration COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tls/test_proxy_tls.py $<TARGET_FILE:sbproxy_test>)
+      add_test(NAME proxy_worker_recovery COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tls/test_proxy_workers.py $<TARGET_FILE:sbproxy_test>)
       add_executable(test_hls images/test_hls.c ../native/sbproxy/hls_playlist.c ../native/sbproxy/hls_audio.c ../native/sbproxy/hls_id3.c)
       add_executable(test_hls_id3 images/test_hls_id3.c ../native/sbproxy/hls_id3.c)
       add_test(NAME hls_id3 COMMAND test_hls_id3)
