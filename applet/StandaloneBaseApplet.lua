@@ -173,7 +173,7 @@ local function launch(s)
     if alive(s) then return true end
     os.remove(pidPath(s))
     os.execute("chmod 755 "..ROOT.."/"..s.exe.." >/dev/null 2>&1")
-    local cmd="( SB_SERVICE_SYSLOG=1 "..ROOT.."/"..s.exe.." "..s.args.." >/dev/null 2>&1 & pid=$!; "..
+    local cmd="( SB_SERVICE_SYSLOG=1 "..(s.exe=="sbwebserver" and "SB_CATALOG_SYNC_DISABLED=1 " or "")..ROOT.."/"..s.exe.." "..s.args.." >/dev/null 2>&1 & pid=$!; "..
         "sleep 1; if kill -0 $pid >/dev/null 2>&1; then echo $pid >"..pidPath(s).."; else rm -f "..pidPath(s).."; fi )"
     os.execute(cmd)
     return alive(s)
