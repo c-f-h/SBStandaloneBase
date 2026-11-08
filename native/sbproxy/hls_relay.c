@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#include "../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -75,7 +76,7 @@ static int send_bytes(relay *r, const void *data, size_t size)
 			continue;
 		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
 			if (!alive(r) || milliseconds() >= deadline) {
-				fprintf(stderr,
+				SB_DIAG(
 					"[hls] downstream "
 					"stalled/disconnected\n");
 				r->cancelled = 1;
@@ -127,7 +128,7 @@ output(void *opaque, const unsigned char *frame, size_t size, int codec)
 		if (send_bytes(r, header, (size_t)n))
 			return -1;
 		r->started = 1;
-		fprintf(stderr,
+		SB_DIAG(
 			"[hls] selected codec=%s\n",
 			codec == HLS_AAC ? "AAC/ADTS" : "MP3");
 	}
@@ -378,7 +379,7 @@ static int playlist_fetch(relay *r, const char *url, char effective[HLS_URL])
 		    (r->status >= 400 && r->status < 500 && r->status != 429))
 			break;
 		r->retries++;
-		fprintf(stderr,
+		SB_DIAG(
 			"[hls] playlist refresh error; bounded retry\n");
 		if (pause_stream(r, 500))
 			break;
@@ -426,7 +427,7 @@ static int segment_fetch(relay *r, const char *url)
 		if (r->status >= 400 && r->status < 500 && r->status != 429)
 			break;
 		r->retries++;
-		fprintf(stderr,
+		SB_DIAG(
 			"[hls] segment download error; retry offset=%llu\n",
 			(unsigned long long)r->offset);
 		if (pause_stream(r, 300))
@@ -450,7 +451,7 @@ static void query_diagnostic(const char *url, const char *stage)
 	if (!enabled || strcmp(enabled, "1"))
 		return;
 	const char *q = strchr(url, '?');
-	fprintf(stderr,
+	SB_DIAG(
 		"[hls-diag] stage=%s query_bytes=%u xml_amp=%d "
 		"encoded_amp=%d\n",
 		stage,
@@ -474,7 +475,7 @@ static void query_diagnostic(const char *url, const char *stage)
 			memcpy(number, eq + 1, (size_t)(end - eq - 1));
 			number[end - eq - 1] = 0;
 		}
-		fprintf(stderr,
+		SB_DIAG(
 			"[hls-diag] parameter=%u key=%s value_bytes=%u "
 			"bitrate=%s\n",
 			i,
@@ -507,7 +508,7 @@ static void run(relay *r, const char *initial)
 			query_diagnostic(effective, "native-effective");
 			const char *diagnostics = getenv("SB_HLS_DIAGNOSTICS");
 			if (diagnostics && !strcmp(diagnostics, "1"))
-				fprintf(stderr,
+				SB_DIAG(
 					"[hls-diag] manifest_bytes=%u "
 					"redirects_changed_url=%d\n",
 					(unsigned)r->manifest_size,
@@ -536,7 +537,7 @@ static void run(relay *r, const char *initial)
 				}
 			strcpy(visited[nesting++], effective);
 			strcpy(url, next);
-			fprintf(stderr,
+			SB_DIAG(
 				"[hls] selected bounded audio variant "
 				"depth=%u\n",
 				nesting);
@@ -567,7 +568,7 @@ static void run(relay *r, const char *initial)
 				hls_id3_reset(r->metadata);
 			if (r->ts_metadata)
 				hls_id3_reset(r->ts_metadata);
-			fprintf(stderr,
+			SB_DIAG(
 				"[hls] live window expired; resynchronizing\n");
 		}
 		unsigned processed = 0;
@@ -602,7 +603,7 @@ static void run(relay *r, const char *initial)
 					hls_id3_reset(r->metadata);
 				if (r->ts_metadata)
 					hls_id3_reset(r->ts_metadata);
-				fprintf(stderr,
+				SB_DIAG(
 					"[hls] live segment expired; "
 					"refreshing\n");
 				break;
@@ -748,7 +749,7 @@ void hls_relay(
 			}
 			curl_easy_setopt(
 				curl, CURLOPT_BUFFERSIZE, (long)buffer);
-			fprintf(stderr,
+			SB_DIAG(
 				"[hls] initialization buffer=%u head=%d "
 				"working_heap=%zu playlist_view=%zu\n",
 				buffer,
@@ -775,7 +776,7 @@ void hls_relay(
 			    !send_bytes(r, header, (size_t)n) && !head)
 				(void)send_bytes(r, reason, strlen(reason));
 		}
-		fprintf(stderr,
+		SB_DIAG(
 			"[hls] termination segments=%llu frames=%llu "
 			"bytes=%llu retries=%llu skipped=%llu id3=%llu "
 			"metadata_bad=%llu reason=%s\n",

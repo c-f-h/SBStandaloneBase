@@ -17,6 +17,7 @@
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -810,13 +811,12 @@ done:
 		}
 	if (ok)
 		cleanup(directory);
-	fprintf(stderr,
+	SB_DIAG(
 		"Standalone Base restore %s\n",
 		ok ? "completed" : "failed; rollback attempted");
 	if (preserve_lock)
-		fputs("Restore rollback incomplete; configuration writes "
-		      "remain locked for recovery\n",
-		      stderr);
+		SB_DIAG("Restore rollback incomplete; configuration writes "
+		        "remain locked for recovery\n");
 	if (restart_jive) {
 		/* Only the applet's own sbbase is stopped; never an arbitrary
 		 * PID. */
@@ -867,9 +867,7 @@ static int launch(const char *directory)
 			_exit(1);
 		if (second > 0)
 			_exit(0);
-		int fd = open("/tmp/standalonebase/backup-restore.log",
-			      O_WRONLY | O_CREAT | O_APPEND,
-			      0600);
+		int fd = open("/dev/null", O_WRONLY);
 		if (fd >= 0) {
 			dup2(fd, 1);
 			dup2(fd, 2);

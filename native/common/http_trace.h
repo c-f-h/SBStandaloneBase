@@ -2,12 +2,12 @@
 #define SB_HTTP_TRACE_H
 /* Fixed-size request metadata. No body copies, secrets or per-chunk logging. */
 #include <ctype.h>
-#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <syslog.h>
+#include "service_log_compat.h"
 #include <time.h>
 #include <unistd.h>
 typedef struct {
@@ -15,7 +15,7 @@ typedef struct {
     unsigned long long started;
 } sb_http_trace;
 static inline unsigned long long sb_trace_ms(void) {
-    struct timespec ts;
+    struct timespec ts={0};
     clock_gettime(CLOCK_MONOTONIC,&ts);
     return (unsigned long long)ts.tv_sec*1000+(unsigned)ts.tv_nsec/1000000;
 }
@@ -42,16 +42,35 @@ static inline void sb_trace_clean(char *out,size_t cap,const char *text,int url)
     }
     out[n]=0;
 }
-static inline void sb_trace_log(const char *format,...) {
-    char line[1536];va_list args;
+static inline int sb_trace_enabled(void) {
+#if defined(SB_SERVICE_LOG_ENABLED) && !defined(SB_HTTP_TRACE_DISABLED)
+    const char *enabled=getenv("SB_HTTP_TRACE");
+    return sb_service_syslog_enabled && enabled && !strcmp(enabled,"1");
+#else
+    return 0;
+#endif
+}
+/* Explicit diagnostics (such as opt-in TLS details) use the same sink and
+ * budget without enabling routine HTTP tracing. No stderr or libc syslog. */
+static inline void sb_trace_emit(const char *format,...) {
+#if defined(SB_SERVICE_LOG_ENABLED) && !defined(SB_HTTP_TRACE_DISABLED)
+    if (!sb_service_syslog_enabled) return;
+    char line[640];va_list args;
     va_start(args,format);vsnprintf(line,sizeof line,format,args);va_end(args);
-    syslog(LOG_INFO,"HTTPTRACE %s",line);
-    fprintf(stderr,"HTTPTRACE %s\n",line);
+    sb_service_log("HTTPTRACE %s",line);
+#else
+    (void)format;
+#endif
+}
+static inline void sb_trace_log(const char *format,...) {
+    if (!sb_trace_enabled()) return;
+    char line[640];va_list args;
+    va_start(args,format);vsnprintf(line,sizeof line,format,args);va_end(args);
+    sb_trace_emit("%s",line);
 }
 static inline void sb_trace_begin(sb_http_trace *t,const char *source,const char *method,const char *url,const char *parent) {
-    static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
     static unsigned long seq;
-    pthread_mutex_lock(&lock);unsigned long next=++seq;pthread_mutex_unlock(&lock);
+    unsigned long next=__sync_add_and_fetch(&seq,1);
     t->started=sb_trace_ms();
     snprintf(t->id,sizeof t->id,"%ld-%s-%lu",(long)getpid(),source,next);
     char safe[513],link[81];sb_trace_clean(safe,sizeof safe,url,1);sb_trace_clean(link,sizeof link,parent,0);

@@ -1,10 +1,23 @@
 local root=arg[1]
 local lines,ticks={},100
+local realGetenv=os.getenv
+local traceEnabled=false
+os.getenv=function(name)
+    if name=="SB_HTTP_TRACE" then return traceEnabled and "1" or nil end
+    return realGetenv(name)
+end
 package.preload["jive.utils.log"]=function() return {logger=function()
     return {setLevel=function(_,level) assert(level=="info") end,
         info=function(_,prefix,line) lines[#lines+1]=prefix..line end}
 end} end
 package.preload["jive.ui.Framework"]=function() return {getTicks=function() ticks=ticks+1;return ticks end} end
+local disabled=dofile(root.."/applet/HttpTrace.lua")
+local dummy={fetch=function() end,close=function() end}
+local originalFetch=dummy.fetch
+disabled.apply({Socket=dummy})
+disabled.begin("test","GET","http://example.com/"):finish()
+assert(#lines==0 and dummy.fetch==originalFetch)
+traceEnabled=true
 local trace=dofile(root.."/applet/HttpTrace.lua")
 local Request={}
 function Request:t_setResponseHeaders(status,line,headers) self.t_httpResponse.statusCode=status end
@@ -56,4 +69,15 @@ custom:t_setResponseBody("one");custom:t_setResponseBody("two")
 assert(not custom._standaloneTrace.done)
 custom:t_setResponseBody(nil)
 assert(custom._standaloneTrace.done and custom._standaloneTrace.bytes==6 and chunks==2)
+for i=1,100 do trace.dns("example.com","192.0.2.1") end
+assert(#lines==60, #lines)
+ticks=ticks+60000
+trace.dns("example.com","192.0.2.1")
+assert(#lines==62 and lines[61]:find("dropped",1,true))
+for i=1,100 do trace.dns("example.com","192.0.2.1") end
+assert(#lines==120, #lines) -- The summary consumes a slot too.
+ticks=0 -- Framework tick wrap starts a fresh window.
+trace.dns("example.com","192.0.2.1")
+assert(#lines==122)
+os.getenv=realGetenv
 print("HTTP trace success, streaming, redirects, duplicate callbacks, errors, sink failures and redaction tests passed")

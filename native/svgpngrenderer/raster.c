@@ -15,7 +15,6 @@
 #include <png.h>
 #include <jpeglib.h>
 #include <jerror.h>
-#include <syslog.h>
 #include "raster.h"
 
 #define JPEG_COEFFICIENT_LIMIT (4u * 1024u * 1024u)
@@ -281,14 +280,9 @@ int raster_render(int fd, const char *output, unsigned mw, unsigned mh) {
         (long)((end.tv_sec-r->begin.tv_sec)*1000+(end.tv_nsec-r->begin.tv_nsec)/1000000));
     result=0;
 done:;
-    const char *trace_id=getenv("SB_IMAGE_TRACE_ID");
-    if (!trace_id) trace_id="-";
     if (r->reason) {
         result=r->failure_code;
         fprintf(stderr,"raster: category=%s format=%s code=%d reason=%s\n",r->category,r->format,result,r->reason);
-        syslog(LOG_WARNING,"HTTPTRACE event=image_decode id=%.80s category=%s format=%s code=%d reason=%.160s",trace_id,r->category,r->format,result,r->reason);
-    } else {
-        syslog(LOG_INFO,"HTTPTRACE event=image_decode id=%.80s category=success format=%s source=%ux%u output=%ux%u coefficient_bytes=%zu",trace_id,r->format,r->sw,r->sh,r->dw,r->dh,r->coefficient_bytes);
     }
     if (r->reader) png_destroy_read_struct(&r->reader,&r->read_info,NULL);
     if (r->writer) png_destroy_write_struct(&r->writer,&r->write_info);

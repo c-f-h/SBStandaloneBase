@@ -52,21 +52,27 @@ appears. For SBHttpsProxy use
 `http://127.0.0.1:8765/https/<host>/<path>` and inspect:
 
 ```sh
-tail -f /tmp/standalonebase/sbproxy.log
+tail -f /var/log/messages | grep 'sbproxy:'
 ```
 
 Absence of a proxy request after successful CometD delivery indicates the
 loopback compatibility patch is absent, inactive, or rejected. Check:
 
 ```sh
-cat /tmp/standalonebase/artwork-patch.log
+grep 'StandaloneBase.*artwork routing patch failed' /var/log/messages
 grep -n 'StandaloneBase loopback artwork' /usr/share/jive/jive/slim/SlimServer.lua
 ls -l /usr/share/jive/jive/slim/SlimServer.lua.pre-standalonebase
 ```
 
-The request must then appear in `sbproxy.log` without a request to
+The request must then appear under the `sbproxy` tag in the system log without a request to
 `baby.squeezenetwork.com/public/imageproxy`. CometD delivery alone does not
 prove image decoding or rendering.
+
+Logs are rate-limited; absence after exhausting the budget does not prove a
+request was never made. See [service logging](SERVICE_LOGGING.md). Enable
+`SB_PROTOCOL_TRACE=1` before starting sbbase for the CometD/SlimProto excerpts
+needed by this procedure. For detailed proxy HTTP traces, start sbproxy with
+`SB_SERVICE_SYSLOG=1 SB_HTTP_TRACE=1`; leave tracing off after the test.
 
 ## F. Reliability
 

@@ -11,6 +11,7 @@
 #include "repository.h"
 #include "settings.h"
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -64,7 +65,7 @@ static void sync_failed(const char *message)
 	sync_state.done = 1;
 	if (sync_state.connection)
 		sync_state.connection->is_closing = 1;
-	fprintf(stderr, "Catalog refresh: %s; keeping local configuration\n", message);
+	SB_DIAG( "Catalog refresh: %s; keeping local configuration\n", message);
 }
 
 /** Consume one bounded health/catalog response without blocking on networking. */
@@ -122,7 +123,7 @@ static void sync_event(struct mg_connection *connection, int event, void *data)
 			sync_state.message = changed ? "New releases merged" : "Catalog is up to date";
 			sync_state.failures = 0;
 			sync_state.next_due = mg_millis() + REFRESH_MS;
-			fprintf(stderr, "Catalog refresh: %d added or upgraded entries\n", changed);
+			SB_DIAG( "Catalog refresh: %d added or upgraded entries\n", changed);
 		}
 		sb_trace_end(&sync_state.trace,sync_state.trace_status,(unsigned long long)sync_state.trace_bytes,NULL);
 		sync_state.done = 1;

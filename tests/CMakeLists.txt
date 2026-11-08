@@ -22,6 +22,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(test_http_trace images/test_http_trace.c)
   target_link_libraries(test_http_trace PRIVATE Threads::Threads)
   add_test(NAME http_trace_native COMMAND test_http_trace)
+  add_executable(test_trace_budget images/test_trace_budget.c ../native/common/service_log.c)
+  target_compile_definitions(test_trace_budget PRIVATE SB_SERVICE_LOG_ENABLED=1)
+  target_compile_options(test_trace_budget PRIVATE -UNDEBUG)
+  target_link_libraries(test_trace_budget PRIVATE "-Wl,--wrap=clock_gettime")
+  add_test(NAME http_trace_budget COMMAND test_trace_budget)
   add_executable(test_mongoose_clock protocol/test_mongoose_clock.c
     ../native/sbwebserver/third_party/mongoose.c)
   target_include_directories(test_mongoose_clock PRIVATE ../native/sbwebserver/third_party)
@@ -163,9 +168,11 @@ if(NOT WIN32)
       add_test(NAME proxy_tls_diagnostics COMMAND test_tls_diagnostics)
       add_executable(sbproxy_test ../native/sbproxy/sbproxy.c
         ../native/sbproxy/hls_playlist.c ../native/sbproxy/hls_audio.c ../native/sbproxy/hls_relay.c
-        ../native/sbproxy/hls_id3.c ../native/sbproxy/hls_metadata.c)
-      target_compile_definitions(sbproxy_test PRIVATE _GNU_SOURCE SB_PROXY_TESTING)
+        ../native/sbproxy/hls_id3.c ../native/sbproxy/hls_metadata.c ../native/common/service_log.c)
+      target_compile_definitions(sbproxy_test PRIVATE _GNU_SOURCE SB_PROXY_TESTING SB_SERVICE_LOG_ENABLED=1)
       target_link_libraries(sbproxy_test PRIVATE CURL::libcurl Threads::Threads)
+      add_test(NAME proxy_trace_logging COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_proxy_trace_log.py $<TARGET_FILE:sbproxy_test>)
       add_test(NAME proxy_tls_integration COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tls/test_proxy_tls.py $<TARGET_FILE:sbproxy_test>)
       add_test(NAME proxy_worker_recovery COMMAND ${Python3_EXECUTABLE}
@@ -218,6 +225,20 @@ add_executable(test_music_transport music/test_transport.c)
 target_compile_options(test_music_transport PRIVATE -UNDEBUG)
 target_link_libraries(test_music_transport PRIVATE sbtransport)
 add_test(NAME music_transport COMMAND test_music_transport)
+if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  add_library(service_log_test_sender SHARED ../native/common/service_log.c)
+  target_compile_definitions(service_log_test_sender PRIVATE SB_LOG_RATE_PER_MINUTE=10000)
+  add_test(NAME service_log_sender COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_service_log.py $<TARGET_FILE:service_log_test_sender>)
+  add_test(NAME sbbase_service_log COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_sbbase_service_log.py $<TARGET_FILE:sbbase>)
+  add_test(NAME sbwebserver_service_log COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_sbwebserver_service_log.py $<TARGET_FILE:sbwebserver>)
+  if(TARGET sbproxy)
+    add_test(NAME sbproxy_service_log COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/test_sbbase_service_log.py $<TARGET_FILE:sbproxy> proxy)
+  endif()
+endif()
 if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME music_transport_wire COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/music/test_transport_wire.py $<TARGET_FILE:test_music_transport>)

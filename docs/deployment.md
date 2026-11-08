@@ -46,10 +46,16 @@ It patches only when the old `jnt:getSNHostname()` image-proxy expression and
 both expected private-address anchors occur exactly once. It then saves the
 original once as `SlimServer.lua.pre-standalonebase` and adds only direct-fetch
 exceptions for `127.0.0.1` and `localhost`. Alternative or ambiguous proxy
-implementations are left untouched and reported as unsupported in
-`/tmp/standalonebase/artwork-patch.log`. A newly
+implementations are left untouched. The applet reports patch failures through
+the `StandaloneBase` logger in `/var/log/messages`. A newly
 applied patch requires SqueezePlay to restart because the Lua module is loaded
 before the applet initializes.
+
+The native services use bounded syslog diagnostics; see
+[service logging](SERVICE_LOGGING.md). They no longer append per-service files
+under `/tmp/standalonebase`. Detailed HTTP tracing is opt-in and rate-limited;
+image-worker and renderer traces are disabled.
+
 # Deploying a dist package to a Radio
 
 From the repository root on Windows:

@@ -16,6 +16,10 @@
 #endif
 
 #include "sbbase.h"
+#include "../../common/service_log_compat.h"
+#ifdef SB_SERVICE_LOG_ENABLED
+int sb_service_syslog_enabled;
+#endif
 #include "nowplaying.h"
 #include "lms_command.h"
 #include "slim_controller.h"
@@ -122,6 +126,18 @@ static int playback_test_route(client *, const char *);
 #endif
 static int player_connected;
 static int test_nowplaying;
+
+/* Opt-in protocol traces are capped per process, including payload length.
+ * Routine traffic must not continuously fill the RAM-backed service log. */
+static int protocol_trace_allowed(void)
+{
+    static unsigned remaining = 200;
+    const char *enabled = getenv("SB_PROTOCOL_TRACE");
+    if (!remaining || !enabled || strcmp(enabled, "1") != 0)
+        return 0;
+    --remaining;
+    return 1;
+}
 static np_manager *nowplaying;
 static sb_alarms *alarms;
 
@@ -465,7 +481,7 @@ static void publish_playerstatus(void)
 			 channel,
 			 data);
 		if (test_nowplaying)
-			fprintf(stderr,
+			SB_DIAG(
 				"NOWPLAYING PUSH client=%s\n",
 				c->client_id);
 		stream_event(c, event);
@@ -473,7 +489,7 @@ static void publish_playerstatus(void)
 			delivered++;
 	}
 	if (test_nowplaying)
-		fprintf(stderr,
+		SB_DIAG(
 			"NOWPLAYING DELIVERY subscribers=%d delivered=%d "
 			"revision=%llu\n",
 			subscribers,
@@ -504,7 +520,7 @@ static void register_playerstatus(const char *path)
 		 "%s",
 		 requested);
 	if (test_nowplaying)
-		fprintf(stderr,
+		SB_DIAG(
 			"NOWPLAYING SUBSCRIBE player=%s client=%s\n",
 			requested,
 			cid);
@@ -684,7 +700,8 @@ static void publish_player(void)
 				 player_model,
 				 player_modelname,
 				 np_current(nowplaying)->state == NP_PLAYING);
-			fprintf(stderr,
+			if (protocol_trace_allowed())
+				SB_DIAG(
 				"COMET PUSH client=%s\n",
 				clients[i].client_id);
 			stream_event(&clients[i], event);
@@ -1084,7 +1101,7 @@ static int switch_server(const char *start, const char *end)
 			continue;
 		if (!send_data(c, (const char *)frame, size))
 			return -1;
-		fprintf(stderr,
+		SB_DIAG(
 			"Server switch player=%s destination=%s\n",
 			player,
 			address);
@@ -1274,7 +1291,7 @@ request_responses(const char *body, const sb_config *cfg, char *out, size_t cap)
 			register_playerstatus(reply);
 			if (test_nowplaying &&
 			    strstr(reply, "/slim/playerstatus/"))
-				fprintf(stderr,
+				SB_DIAG(
 					"NOWPLAYING STATUS requested "
 					"player=%s\n",
 					player_id[0] ? player_id : "unknown");
@@ -1492,7 +1509,7 @@ if(!strcmp(path,"/api/music/ownership")){
 			publish_playerstatus();
 		}
 		if (test_nowplaying && !strcmp(path, "/api/nowplaying/update"))
-			fprintf(stderr,
+			SB_DIAG(
 				"NOWPLAYING UPDATE status=%d flags=%d "
 				"generation=%llu revision=%llu id=%s "
 				"station=%s artwork_changed=%d "
@@ -1594,7 +1611,7 @@ if(!strcmp(path,"/api/music/ownership")){
 			return;
 		}
 		np_demo_next(nowplaying);
-		fprintf(stderr, "NOWPLAYING TRACK changed\n");
+		SB_DIAG( "NOWPLAYING TRACK changed\n");
 		publish_playerstatus();
 		http_reply(c, "200 OK", "{\"status\":\"ok\"}", 0);
 		return;
@@ -1685,7 +1702,8 @@ if(!strcmp(path,"/api/music/ownership")){
 			if (&clients[i] != c && clients[i].fd >= 0 &&
 			    clients[i].kind == 3 &&
 			    !strcmp(clients[i].client_id, cid)) {
-				fprintf(stderr,
+				if (protocol_trace_allowed())
+					SB_DIAG(
 					"COMET REPLACE client=%s oldfd=%d "
 					"newfd=%d\n",
 					cid,
@@ -1715,9 +1733,10 @@ if(!strcmp(path,"/api/music/ownership")){
 			reconnecting ? "reconnect" : "connect",
 			cid,
 			cid);
-		fprintf(stderr,
+		if (protocol_trace_allowed())
+			SB_DIAG(
 			"COMET RX %.*s\nCOMET STREAM client=%s\n",
-			(int)need,
+			(int)(need > 512 ? 512 : need),
 			body,
 			cid);
 		stream_start(c, response);
@@ -1750,9 +1769,10 @@ if(!strcmp(path,"/api/music/ownership")){
 		request_responses(body, cfg, response, sizeof response);
 	}
 
-	fprintf(stderr,
-		"COMET RX %.*s\nCOMET TX %s\n",
-		(int)need,
+	if (protocol_trace_allowed())
+		SB_DIAG(
+		"COMET RX %.*s\nCOMET TX %.512s\n",
+		(int)(need > 512 ? 512 : need),
 		body,
 		response);
 
@@ -1790,7 +1810,8 @@ static void handle_slim(client *c)
 	char op[5];
 	const unsigned char *p;
 	uint32_t n;
-	fprintf(stderr,
+	if (protocol_trace_allowed())
+		SB_DIAG(
 		"SLIM RX fd=%d bytes=%lu\n",
 		c->fd,
 		(unsigned long)c->used);
@@ -1798,18 +1819,20 @@ static void handle_slim(client *c)
 		int r = sb_parse_client_frame(
 			c->buf + off, c->used - off, op, &p, &n, &used);
 		if (r < 0) {
-			fprintf(stderr, "SLIM INVALID fd=%d\n", c->fd);
+			SB_DIAG( "SLIM INVALID fd=%d\n", c->fd);
 			close_client(c);
 			return;
 		}
 		if (!r) {
-			fprintf(stderr,
+			if (protocol_trace_allowed())
+				SB_DIAG(
 				"SLIM PARTIAL fd=%d remaining=%lu\n",
 				c->fd,
 				(unsigned long)(c->used - off));
 			break;
 		}
-		fprintf(stderr,
+		if (protocol_trace_allowed())
+			SB_DIAG(
 			"SLIM FRAME fd=%d op=%s len=%lu\n",
 			c->fd,
 			op,
@@ -1920,6 +1943,12 @@ static void defaults(sb_config *c)
  */
 int main(int argc, char **argv)
 {
+#ifdef SB_SERVICE_LOG_ENABLED
+	const char *log_mode = getenv("SB_SERVICE_SYSLOG");
+	sb_service_syslog_enabled = log_mode && strcmp(log_mode, "1") == 0;
+	if (sb_service_syslog_enabled)
+		sb_service_log_init("sbbase", getenv("SB_SERVICE_LOG_SOCKET"));
+#endif
 	sb_config cfg;
  const char *ownership_token_path=NULL;
  int arbitration_enabled=0;
@@ -1951,7 +1980,7 @@ int main(int argc, char **argv)
 	clients = cs;
 	nowplaying = np_create(120, 32);
 	if (!nowplaying) {
-		fputs("nowplaying: out of memory\n", stderr);
+		SB_DIAG("%s", "nowplaying: out of memory\n");
 		return 1;
 	}
 
@@ -2028,7 +2057,7 @@ int main(int argc, char **argv)
 				 "%s",
 				 path);
 			if (load_catalog(path) < 0) {
-				fprintf(stderr,
+				SB_DIAG(
 					"invalid or unreadable config: %s\n",
 					path);
 				return 2;
@@ -2039,7 +2068,7 @@ int main(int argc, char **argv)
 			test_nowplaying = 1;
 #endif
 		else {
-			fprintf(stderr,
+			SB_DIAG(
 				"usage: %s [--config FILE] "
 				"[--test-nowplaying] [--ownership-token FILE] [--tinysc-arbitration]\n",
 				argv[0]);
@@ -2057,16 +2086,16 @@ int main(int argc, char **argv)
  }
  #ifdef SB_MUSIC_RUNTIME
  if(music_browse_only && (ownership_token_path || music_runtime.scan_only)){
-  fputs("music: browse-only excludes ownership and scan-only modes\n",stderr);return 2;
+  SB_DIAG("%s", "music: browse-only excludes ownership and scan-only modes\n");return 2;
  }
  #endif
  if(ownership_token_path){
 #if defined(SB_MUSIC_PLAYBACK_INTEGRATION) && !defined(SB_MUSIC_RUNTIME)
-  if(playback_root){fputs("production ownership and fixture runtime are exclusive\n",stderr);return 2;}
+  if(playback_root){SB_DIAG("%s", "production ownership and fixture runtime are exclusive\n");return 2;}
 #endif
   sb_owner_init(&production_owner,1);
   if(!sb_ob_open(&ownership_bridge,&production_owner,ownership_token_path)){
-   fputs("ownership: private provisioning failed\n",stderr);return 2;
+   SB_DIAG("%s", "ownership: private provisioning failed\n");return 2;
   }
  }
 	signal(SIGINT, stop);
@@ -2084,7 +2113,7 @@ int main(int argc, char **argv)
 	}
 	alarms = sb_alarms_open(alarm_path);
 	if (!alarms) {
-		fputs("alarms: out of memory\n", stderr);
+		SB_DIAG("%s", "alarms: out of memory\n");
 		return 1;
 	}
 	signal(SIGTERM, stop);
@@ -2098,7 +2127,7 @@ int main(int argc, char **argv)
    .original_service="/etc/init.d/squeezecenter.stock",
    .control_path="/usr/share/jive/applets/StandaloneBase/sb-tinysc-control"};
   tinysc_lifecycle=sb_ts_start(&options);
-  if(!tinysc_lifecycle){fputs("TinySC arbitration initialization refused\n",stderr);return 2;}
+  if(!tinysc_lifecycle){SB_DIAG("%s", "TinySC arbitration initialization refused\n");return 2;}
   uint64_t until=np_monotonic_ms()+16000;
   while(running&&!sb_ts_ready(tinysc_lifecycle)&&np_monotonic_ms()<until){
    sb_ts_status status;sb_ts_snapshot(tinysc_lifecycle,&status);
@@ -2108,10 +2137,10 @@ int main(int argc, char **argv)
   }
   if(!running||!sb_ts_ready(tinysc_lifecycle)){
    sb_ts_status status;sb_ts_snapshot(tinysc_lifecycle,&status);
-   fprintf(stderr,"TinySC arbitration failed: %s (%u processes)\n",status.error,status.count);
+   SB_DIAG("TinySC arbitration failed: %s (%u processes)\n",status.error,status.count);
    for(unsigned row=0;row<status.count;row++){
     const sb_ts_process *p=&status.processes[row];
-    fprintf(stderr,"TINYSC_REMAIN pid=%ld start=%llu role=%u state=%c parent=%ld\n",
+    SB_DIAG("TINYSC_REMAIN pid=%ld start=%llu role=%u state=%c parent=%ld\n",
      (long)p->pid,(unsigned long long)p->start,p->role,p->state,(long)p->parent);
    }
    sb_ts_close(tinysc_lifecycle);return 2;
@@ -2128,7 +2157,7 @@ int main(int argc, char **argv)
 		    strcmp(canonical, music_fixture) ||
 		    strncmp(canonical, "/tmp/sb-music-browse-", 21) ||
 		    strlen(canonical) >= sizeof marker - 32) {
-			fputs("Unapproved fixture path\n", stderr);
+			SB_DIAG("%s", "Unapproved fixture path\n");
 			return 2;
 		}
 		strcpy(marker, canonical);
@@ -2142,7 +2171,7 @@ int main(int argc, char **argv)
 		if (fd >= 0)
 			close(fd);
 		if (got != 24 || strcmp(proof, "WP3B disposable fixture\n")) {
-			fputs("Fixture marker missing\n", stderr);
+			SB_DIAG("%s", "Fixture marker missing\n");
 			return 2;
 		}
 		sb_ml_options options = {0};
@@ -2209,7 +2238,7 @@ int main(int argc, char **argv)
 	tcp = listener(SOCK_STREAM, cfg.slim_port);
 	http = listener(SOCK_STREAM, cfg.http_port);
 	if (udp < 0 || tcp < 0 || http < 0) {
-		perror("listener");
+		SB_DIAG("listener: %s", strerror(errno));
 		return 1;
 	}
 	for (i = 0; i < CLIENTS; i++) {
@@ -2230,7 +2259,7 @@ int main(int argc, char **argv)
 		cs[i].music_menu_visible = 0;
 #endif
 	}
-	fprintf(stderr,
+	SB_DIAG(
 		"sbbase %s (LMS %s): %s UDP/TCP %u, HTTP %u\n",
 		SBBASE_VERSION,
 		cfg.lms_version,
@@ -2238,7 +2267,7 @@ int main(int argc, char **argv)
 		cfg.slim_port,
 		cfg.http_port);
 	if (test_nowplaying)
-		fprintf(stderr, "NOWPLAYING TEST enabled\n");
+		SB_DIAG( "NOWPLAYING TEST enabled\n");
  sb_ts_operational(tinysc_lifecycle,1);
 
 	while (running) {
@@ -2246,11 +2275,11 @@ int main(int argc, char **argv)
 			reload_catalog = 0;
 			if (cfg.catalog_path[0] &&
 			    load_catalog(cfg.catalog_path) >= 0)
-				fprintf(stderr,
+				SB_DIAG(
 					"catalog reloaded: %s\n",
 					cfg.catalog_path);
 			else
-				fprintf(stderr,
+				SB_DIAG(
 					"catalog reload rejected; retaining "
 					"active catalog\n");
 		}
@@ -2371,14 +2400,15 @@ int main(int argc, char **argv)
 					     i++)
 						;
 					if (i == CLIENTS) {
-						fprintf(stderr,
+						SB_DIAG(
 							"ACCEPT REJECT kind=%d "
 							"fd=%d full\n",
 							li,
 							fd);
 						close(fd);
 					} else {
-						fprintf(stderr,
+						if (protocol_trace_allowed())
+							SB_DIAG(
 							"ACCEPT kind=%d fd=%d "
 							"slot=%d\n",
 							li,
@@ -2472,7 +2502,8 @@ int main(int argc, char **argv)
 				if (cs[i].fd >= 0 && cs[i].kind == 2 &&
 				    time(NULL) - cs[i].keepalive >=
 					    HTTP_IDLE_SECONDS) {
-					fprintf(stderr,
+					if (protocol_trace_allowed())
+						SB_DIAG(
 						"HTTP IDLE CLOSE fd=%d\n",
 						cs[i].fd);
 					close_client(&cs[i]);

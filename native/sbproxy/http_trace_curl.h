@@ -14,7 +14,7 @@ static int sb_trace_curl_debug(CURL *curl,curl_infotype kind,char *data,size_t s
     return 0;
 }
 static void sb_trace_curl(CURL *curl,sb_http_trace *t) {
-    curl_easy_setopt(curl,CURLOPT_VERBOSE,1L);
+    curl_easy_setopt(curl,CURLOPT_VERBOSE,sb_trace_enabled() ? 1L : 0L);
     curl_easy_setopt(curl,CURLOPT_DEBUGFUNCTION,sb_trace_curl_debug);
     curl_easy_setopt(curl,CURLOPT_DEBUGDATA,t);
 }

@@ -15,6 +15,7 @@
 #include <limits.h>
 #endif
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -24,8 +25,17 @@
  * @param argv Command-line argument vector.
  * @return Process exit status.
  */
+#ifdef SB_SERVICE_LOG_ENABLED
+int sb_service_syslog_enabled;
+#endif
 int main(int argc, char **argv)
 {
+#ifdef SB_SERVICE_LOG_ENABLED
+	const char *log_mode = getenv("SB_SERVICE_SYSLOG");
+	sb_service_syslog_enabled = log_mode && strcmp(log_mode, "1") == 0;
+	if (sb_service_syslog_enabled)
+		sb_service_log_init("sbwebserver", getenv("SB_SERVICE_LOG_SOCKET"));
+#endif
 	if (argc >= 3 && !strcmp(argv[1], "--apply-backup"))
 		return backup_apply(argv[2], argc == 4 && !strcmp(argv[3], "--restart-jive"));
 #ifdef SB_MUSIC_RUNTIME
@@ -72,6 +82,6 @@ int main(int argc, char **argv)
         else return 2;
  if (!music_ready || s.port < 1 || s.port > 65535) return 2;
 #endif
-	printf("SBWebserver listening on 0.0.0.0:%d\n", s.port);
+	SB_DIAG("SBWebserver listening on 0.0.0.0:%d\n", s.port);
 	return http_server_run(s.port, root);
 }

@@ -4,6 +4,8 @@ local log = require("jive.utils.log").logger("StandaloneHTTP")
 local Framework = require("jive.ui.Framework")
 local serial = 0
 local epoch = tostring(os.time())
+local enabled = os.getenv("SB_HTTP_TRACE") == "1"
+local windowStart, windowCount, dropped = nil, 0, 0
 local function clean(value, limit)
     return tostring(value or "-"):gsub("[%c\"\\]", "_"):sub(1, limit or 512)
 end
@@ -12,7 +14,22 @@ function M.redact(value)
     text = text:gsub("(https?://)[^/@]+@", "%1[redacted]@")
     return clean((text:gsub("[?#].*", "?[redacted]")))
 end
-local function emit(text) log:info("HTTPTRACE ", text) end
+local function emit(text)
+    if not enabled then return end
+    local now = Framework:getTicks()
+    if not windowStart or now < windowStart or now - windowStart >= 60000 then
+        windowStart, windowCount = now, 0
+    end
+    if windowCount >= 60 then dropped = dropped + 1; return end
+    if dropped > 0 then
+        windowCount = windowCount + 1
+        log:info("HTTPTRACE ", "dropped "..dropped.." trace records")
+        dropped = 0
+    end
+    if windowCount >= 60 then dropped = dropped + 1; return end
+    windowCount = windowCount + 1
+    log:info("HTTPTRACE ", text:sub(1, 700))
+end
 function M.begin(source, method, url, parent)
     serial = serial + 1
     local trace = {id="jive-"..epoch.."-"..serial, started=Framework:getTicks(), bytes=0}
@@ -38,9 +55,8 @@ function M.dns(host, ip, err)
     emit('event=dns host="'..clean(host,253)..'" address='..clean(ip,64)..' error="'..M.redact(err)..'"')
 end
 function M.apply(deps)
+    if not enabled then return end
     if log.setLevel then log:setLevel("info") end
-    local radioLog=require("jive.utils.log").logger("StandaloneRadio")
-    if radioLog.setLevel then radioLog:setLevel("info") end
     local Socket = deps and deps.Socket or require("jive.net.SocketHttp")
     if Socket._standaloneHttpTrace then return end
     local fetch, close = Socket.fetch, Socket.close

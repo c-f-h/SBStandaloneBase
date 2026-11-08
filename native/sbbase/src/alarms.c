@@ -14,6 +14,7 @@
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -323,7 +324,7 @@ sb_alarms *sb_alarms_open(const char *path)
 		a->counter = 1;
 		a->end = 0;
 		strcpy(a->event, "idle");
-		fprintf(stderr,
+		SB_DIAG(
 			"alarms: invalid/unreadable configuration; preserving "
 			"original file\n");
 	}
@@ -417,7 +418,7 @@ int sb_alarms_tick(sb_alarms *a, time_t wall, uint64_t mono, int connected)
 							    999) / 1000
 							 : 0);
 			if (!persist(a))
-				fprintf(stderr,
+				SB_DIAG(
 					"alarms: cannot persist clock "
 					"correction\n");
 		}
@@ -450,15 +451,15 @@ int sb_alarms_tick(sb_alarms *a, time_t wall, uint64_t mono, int connected)
 		if (connected && !a->phase && wall - a->next <= 90) {
 			a->active_id = e->id;
 			transition(a, "start", 1, wall + a->timeout);
-			fprintf(stderr, "alarms: alarm %u active\n", e->id);
+			SB_DIAG( "alarms: alarm %u active\n", e->id);
 		}
 		plan(a, wall);
 		changed = 1;
 		if (!persist(a))
-			fprintf(stderr, "alarms: cannot persist occurrence\n");
+			SB_DIAG( "alarms: cannot persist occurrence\n");
 	} else if (a->serial != old_serial) {
 		if (!persist(a))
-			fprintf(stderr, "alarms: cannot persist transition\n");
+			SB_DIAG( "alarms: cannot persist transition\n");
 	}
 	return changed;
 }

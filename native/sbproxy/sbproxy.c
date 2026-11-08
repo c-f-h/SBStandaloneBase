@@ -19,6 +19,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -147,9 +148,18 @@ static void log_line(const char *format, ...)
 
 	va_start(args, format);
 
-	fputs("[sbproxy] ", stderr);
-	vfprintf(stderr, format, args);
-	fputc('\n', stderr);
+#ifdef SB_SERVICE_LOG_ENABLED
+	if (sb_service_syslog_enabled) {
+		char message[640];
+		vsnprintf(message, sizeof message, format, args);
+		sb_service_log("%s", message);
+	} else
+#endif
+	{
+		fputs("[sbproxy] ", stderr);
+		vfprintf(stderr, format, args);
+		fputc('\n', stderr);
+	}
 
 	va_end(args);
 }
@@ -1278,7 +1288,7 @@ static int parse_arguments(int argc, char **argv, const char **listen_address)
 			continue;
 		}
 
-		fprintf(stderr,
+		SB_DIAG(
 			"unknown or incomplete option: %s\n",
 			argv[index]);
 
@@ -1298,8 +1308,17 @@ static int parse_arguments(int argc, char **argv, const char **listen_address)
  * @param argv Command-line argument vector.
  * @return Process exit status.
  */
+#ifdef SB_SERVICE_LOG_ENABLED
+int sb_service_syslog_enabled;
+#endif
 int main(int argc, char **argv)
 {
+#ifdef SB_SERVICE_LOG_ENABLED
+	const char *log_mode = getenv("SB_SERVICE_SYSLOG");
+	sb_service_syslog_enabled = log_mode && strcmp(log_mode, "1") == 0;
+	if (sb_service_syslog_enabled)
+		sb_service_log_init("sbproxy", getenv("SB_SERVICE_LOG_SOCKET"));
+#endif
 	const char *listen_address = "127.0.0.1:8765";
 
 	int listener;
@@ -1354,7 +1373,7 @@ int main(int argc, char **argv)
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 
 	if (listener < 0) {
-		perror("socket");
+		SB_DIAG("socket: %s", strerror(errno));
 		return 1;
 	}
 
@@ -1370,7 +1389,7 @@ int main(int argc, char **argv)
 	if (bind(listener, (struct sockaddr *)&address, sizeof(address)) ||
 	    listen(listener, MAX_WORKERS)) {
 
-		perror("bind/listen");
+		SB_DIAG("bind/listen: %s", strerror(errno));
 		close(listener);
 		return 1;
 	}
@@ -1403,7 +1422,7 @@ int main(int argc, char **argv)
 				continue;
 			}
 
-			perror("accept");
+			SB_DIAG("accept: %s", strerror(errno));
 			continue;
 		}
 

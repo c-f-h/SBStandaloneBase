@@ -81,8 +81,13 @@ buffer rather than only the generic "SSL connect error" description.
 For additional per-transfer HTTPS diagnostics, start sbproxy with:
 
 ```sh
-SBPROXY_TLS_DIAGNOSTICS=1 /path/to/sbproxy --listen 127.0.0.1:8765
+SB_SERVICE_SYSLOG=1 SBPROXY_TLS_DIAGNOSTICS=1 /path/to/sbproxy --listen 127.0.0.1:8765
 ```
+
+TLS diagnostics use the bounded, nonblocking service logger and share its
+60-record budget with application diagnostics. Routine HTTP tracing remains
+off unless `SB_HTTP_TRACE=1` is also set. Records are no longer duplicated to
+stderr.
 
 Use the normal service lifecycle rather than starting a second listener on
 the Radio. This switch is default-off. Detailed events include backend,

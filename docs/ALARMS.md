@@ -115,7 +115,8 @@ cancels pending Radio playlist resolution before snooze/off, so a late network
 response cannot restart the alarm stream.
 Serial-numbered audio events and bridge failures use the normal StandaloneBase
 Jive logger (`/var/log/messages`); native scheduler/storage failures also appear
-in `/tmp/standalonebase/sbbase.log`. Idle ticks do not produce log messages.
+in the system log (`/var/log/messages`, tagged `sbbase`). Idle ticks do not
+produce log messages. See [service logging](SERVICE_LOGGING.md) for limits.
 
 Two guarded instance-level adapters on the resident AlarmSnooze applet release
 Radio's reconnect watchdog before stock fallback audio takes over, and send a

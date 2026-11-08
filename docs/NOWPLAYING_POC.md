@@ -122,8 +122,8 @@ never stop SqueezePlay, because the Radio watchdog may reboot the device.
    ROOT=/usr/share/jive/applets/StandaloneBase
    PIDFILE=/tmp/standalonebase/sbbase.pid
    test -r "$PIDFILE" && kill "$(cat "$PIDFILE")"
-   "$ROOT/sbbase" --config /mnt/storage/standalonebase/config.json \
-       --test-nowplaying >>/tmp/standalonebase/sbbase.log 2>&1 &
+   SB_SERVICE_SYSLOG=1 "$ROOT/sbbase" --config /mnt/storage/standalonebase/config.json \
+       --test-nowplaying >/dev/null 2>&1 &
    echo $! >"$PIDFILE"
    ```
 
@@ -141,15 +141,15 @@ never stop SqueezePlay, because the Radio watchdog may reboot the device.
 
    ```sh
    kill "$(cat /tmp/standalonebase/sbbase.pid)"
-   /usr/share/jive/applets/StandaloneBase/sbbase \
+   SB_SERVICE_SYSLOG=1 /usr/share/jive/applets/StandaloneBase/sbbase \
        --config /mnt/storage/standalonebase/config.json \
-       >>/tmp/standalonebase/sbbase.log 2>&1 &
+       >/dev/null 2>&1 &
    echo $! >/tmp/standalonebase/sbbase.pid
    ```
 
 8. Confirm `/health`, normal connection, and stopped/empty status.
 
-If the UI does not respond, capture `/var/log/messages`, the sbbase log,
+If the UI does not respond, capture `/var/log/messages` (including the `sbbase` tag),
 SqueezePlay `net.comet`, `squeezebox.player`, NowPlaying and SlimProto lines,
 the player MAC, the exact `/slim/subscribe` request, returned playerstatus JSON,
 and subsequent pushed event. If correct metadata reaches `Player.lua` but the
@@ -158,6 +158,10 @@ whether firmware 7.7.3 gates presentation on real playback-engine state. The
 smallest next experiment is to observe its normal status while playing a real
 track and compare only missing state fields—not to modify Logitech UI code or
 send playback commands in this phase.
+
+Current services use [bounded syslog diagnostics](SERVICE_LOGGING.md), with
+no per-service append logs. Protocol excerpts require `SB_PROTOCOL_TRACE=1`
+before sbbase starts and share its overall logging budget.
 
 ## Unverified behavior and compatibility limits
 
