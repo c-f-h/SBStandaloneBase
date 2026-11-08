@@ -55,23 +55,111 @@ The native services use bounded syslog diagnostics; see
 [service logging](SERVICE_LOGGING.md). They no longer append per-service files
 under `/tmp/standalonebase`. Detailed HTTP tracing is opt-in and rate-limited;
 image-worker and renderer traces are disabled.
+## Deploying a release ZIP over SSH
 
-# Deploying a dist package to a Radio
-
-From the repository root on Windows:
+Full deployment supports both Baby (Radio) and Fab4 (Touch). From the repository
+root on Windows, after independently verifying the device host key:
 
 ```powershell
-.\deploy_dist.cmd .\dist\StandaloneBase-0.4.0.zip root@RADIO_IP
+.\deploy_dist.cmd .\dist\StandaloneBase-0.7.0-fab4.zip root@TOUCH_IP --known-hosts ..\known_hosts --backup-dir .local\touch-before-install
 ```
 
-The command validates that the archive is a flat StandaloneBase release ZIP,
-uploads it over SSH, verifies the packaged module and initialization image on
-the Radio, atomically updates the applet through the merged `/usr` UnionFS path
-and updates the persistent runtime configuration, then restarts SqueezePlay.
-It deliberately never writes an applet directly through `/mnt/storage/usr`:
-on SqueezeOS that can create a recursive `/mnt/storage/mnt/storage/usr` copy in
-the small writable UBIFS branch. It never invokes Extended Storage
-initialization. Use `--no-restart` to leave SqueezePlay running or `--dry-run`
-to perform only local package validation. Unknown SSH host keys are rejected;
-use `--accept-new-host-key` for a new Radio after independently confirming its
-identity.
+Use the Baby ZIP for a Radio. Both explicit `-baby`/`-fab4` names and the legacy
+unsuffixed Baby name are accepted. The ZIP must be in a `dist` directory.
+`--dry-run` validates locally without SSH dependencies, authentication or device
+changes. Optional `--sha256 <64-hex-digit-digest>` pins the reviewed archive.
+Paramiko is required only for SSH operations (`python -m pip install paramiko`).
+
+Full validation checks the target marker against the filename, required runtime
+files, internal Lua dependencies, basic ARM ELF identity, flat regular entries,
+size limits and CRCs. On connection the installer matches the exact hardware
+board before staging. Only Baby verifies the authorized storage module and empty
+UBIFS image; Fab4 packages must omit both. Packaging Fab4 does not need those
+Radio assets. No deployment initializes Extended Storage.
+
+Unknown SSH host keys remain rejected by default. `--known-hosts` loads an
+additional verified OpenSSH host-key file; the default known-hosts file is still
+loaded. `--accept-new-host-key` explicitly trusts an unknown key for that run.
+Passwords may be supplied through `SB_DEVICE_PASSWORD` instead of an argument.
+
+Full deployment requires a **new local `--backup-dir`**. It stages and verifies
+the upload, stops Jive through the firmware's `stopwdog` lifecycle and stops only
+verified Base service PIDs, then saves a checked local archive before replacing
+persistent files. The backup covers the entire Base applet and configuration
+trees, the companion StandaloneRadio applet tree, Jive settings, and both artwork
+firmware files and their patch backups.
+It contains private device settings; keep it locally and protect it accordingly.
+Symlinks, special files, unexpected ownership and oversized backups are refused.
+Experimental TinySC arbitration is outside this deployment path and is refused.
+
+Installation uses only the merged `/usr/share/jive/applets/StandaloneBase` path.
+It preserves an existing `/mnt/storage/standalonebase/config.json` byte for byte;
+packaged defaults are copied there only on first installation. Uploaded and
+installed bytes are checked. Per-file writes are staged and renamed without
+replaying mutations after a lost acknowledgement.
+
+The installer creates the restart log directory before dispatch, observes the
+restart's completion status, and waits for a live Jive process, all three Base
+service processes and their expected TCP listeners. It reports success only
+after two consecutive healthy observations. A caught installation/health failure
+restores the verified backup and restarts the original Jive environment. If
+recovery cannot be completed, the error names both the local backup and retained
+remote staging directory. A cable/power loss still requires explicit recovery;
+this is not an on-device power-failure transaction journal.
+
+The stock 7.8.0 Touch omits `readlink` and its `touch` command rejects the
+advertised `-d` option. Process identity is checked through `/proc` executable
+symlinks using `ls`/`sed`. Recovery replays saved directory-only tar headers
+after file extraction to restore second-resolution directory timestamps on the
+old BusyBox tar. Full restoration and subsequent Jive restart were physically
+verified during the local Touch trial.
+
+Full `--no-restart` requires Jive to be **already stopped**. It stops remaining
+Base services and performs file installation without starting Jive. This avoids
+live settings writes and mixed native/Lua revisions. It still patches firmware;
+it does not select applet-only mode.
+
+To restore the full backup, use the same target and a valid target-matching ZIP:
+
+```powershell
+.\deploy_dist.cmd .\dist\StandaloneBase-0.7.0-fab4.zip root@TOUCH_IP --known-hosts ..\known_hosts --restore-backup .local\touch-before-install
+```
+
+The backup is checked against the host, SSH port, platform, fixed path set and
+recorded hashes before remote changes. Full restore replaces the backed-up
+paths, including removing files created by the installation; it intentionally
+restores the saved configuration/settings, so later changes in those trees are
+replaced too. Keep the SSH/serial recovery path available. Physical installation,
+watchdog behavior and reboot persistence still need validation on each firmware.
+
+## Restricted applet-only deployment
+
+`--applet-only --no-restart --backup-dir <new-directory>` copies the qualified
+Lua/data files actually present in a Fab4 package. New modules absent from an
+older release are not blindly required; all literal internal dependencies must
+still be present. This mode requires an existing idle Base installation and
+trusted SSH. It preserves native binaries, configuration, web assets and firmware
+hooks, verifies original/installed bytes, and restores originals on copy failure.
+It does not reload the applet or restart services.
+
+Restore it with the same target and `--applet-only --no-restart --restore-backup
+<directory>`. Unknown current applet revisions are refused. Disk rollback does
+not replace Lua modules already loaded by Jive.
+
+## Stock Applet Installer adapter
+
+Packages built from this source include `InstallerTransaction.lua`. Once Base
+loads its compatibility adapter, the stock action's initial removal is deferred.
+Each package is downloaded once to a separate staging directory, hashing the
+same raw bytes that feed ZIP extraction. Missing/mismatched SHA-1, download or
+extraction failure and a 60-second timeout leave the original applets in place;
+failed transactions neither record new versions nor call the completion reboot.
+
+All requested replacements are verified before directory replacement begins.
+Original directories are retained until all renames succeed and restored if a
+rename fails. A pending `.standalonebase-install` directory is preserved/refused
+for explicit recovery rather than silently overwritten after interruption.
+Checksums still rely on trusted catalog metadata; this does not authenticate an
+untrusted catalog. The adapter cannot protect Base's own initial stock-route
+installation before Base is loaded, and an older published ZIP does not acquire
+these changes automatically. Build a new package to include the adapter fixes.

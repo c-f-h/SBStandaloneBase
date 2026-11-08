@@ -68,6 +68,8 @@ if(LUA_EXECUTABLE)
     ${CMAKE_CURRENT_SOURCE_DIR}/images/test_image_helper.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME installer_compat_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/images/test_installer_compat.lua ${CMAKE_SOURCE_DIR})
+  add_test(NAME installer_transaction_lua COMMAND ${LUA_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/images/test_installer_transaction.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME http_trace_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/images/test_http_trace.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME extended_storage_lua_state COMMAND ${LUA_EXECUTABLE}
@@ -221,6 +223,12 @@ if(NOT WIN32)
 endif()
 
 if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME applet_only_deployment COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/deployment/test_applet_only_deployment.py -v)
+  add_test(NAME full_package_deployment COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_deploy_full.py -v)
+  set_tests_properties(applet_only_deployment PROPERTIES TIMEOUT 90)
+  set_tests_properties(full_package_deployment PROPERTIES TIMEOUT 120)
   add_library(service_log_test_sender SHARED ../native/common/service_log.c)
   target_compile_definitions(service_log_test_sender PRIVATE SB_LOG_RATE_PER_MINUTE=10000)
   add_test(NAME service_log_sender COMMAND ${Python3_EXECUTABLE}

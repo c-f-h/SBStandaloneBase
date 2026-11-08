@@ -69,7 +69,12 @@ function M.apply(installer, options)
         route(self)
         self._standaloneInstallerError = nil
         self._standaloneInstallerCompleted = {}
-        local result = download(self, ...)
+        local result
+        if next(self.todownload or {}) or next(self.toremove or {}) then
+            local transaction = require("applets.StandaloneBase.InstallerTransaction")
+            result = transaction.run(self, {fs=fs, io=files,
+                os=options and options.os, api=options and options.api})
+        else result = download(self, ...) end
         for name in pairs(self.todownload or {}) do
             if not self._standaloneInstallerCompleted[name] then
                 self._standaloneInstallerError = self._standaloneInstallerError or ("Download or verification did not complete: " .. name)
@@ -77,7 +82,13 @@ function M.apply(installer, options)
         end
         return result
     end
-    installer._remove = function(self, ...) route(self); return remove(self, ...) end
+    installer._remove = function(self, ...)
+        route(self)
+        -- Stock action removes before downloading. Defer that operation until
+        -- the transaction has verified every requested replacement.
+        if next(self.toremove or {}) or next(self.todownload or {}) then return true end
+        return remove(self, ...)
+    end
     if type(installer._sha1Sink) == "function" then
         local shaSink=installer._sha1Sink
         installer._sha1Sink=function(self,...)
@@ -109,7 +120,7 @@ function M.apply(installer, options)
         end
     end
     installer._zipSink = function(self, directory)
-        local handle, failed
+        local handle, failed, bytes, members = nil, false, 0, 0
         local reject
         local function close()
             if handle then
@@ -117,6 +128,7 @@ function M.apply(installer, options)
                 if not file:close() then reject("cannot close member") end
             end
         end
+        self._standaloneInstallerCloseMember = close
         reject = function(reason)
             failed=true
             self._standaloneInstallerError="Applet ZIP extraction failed: "..reason
@@ -140,6 +152,8 @@ function M.apply(installer, options)
                 end
                 return nil
             elseif type(chunk) == "table" then
+                members=members+1
+                if members>10000 then reject("too many ZIP members") end
                 close()
                 local name = type(chunk.filename) == "string" and chunk.filename:gsub("\\", "/") or ""
                 if name == "" or name:find("[%z%c:]") or name:sub(1,1) == "/" or name:find("//",1,true) then reject("invalid member path") end
@@ -160,6 +174,8 @@ function M.apply(installer, options)
                     if not handle then reject("cannot open member") end
                 end
             elseif type(chunk) == "string" then
+                bytes=bytes+#chunk
+                if bytes>32*1024*1024 then reject("extracted data exceeds size bound") end
                 if handle and not handle:write(chunk) then reject("cannot write member") end
             else reject("invalid ZIP chunk") end
             return 1

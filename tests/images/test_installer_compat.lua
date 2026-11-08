@@ -161,13 +161,7 @@ local broken={appletInstallerMenu=function() end,_remove=function() end,
         assert(sink("late chunk")==nil)
     end}
 assert(compat.apply(broken,{fs=fs,io=files,showError=function(message) shown=message end}))
-broken.todownload={Broken={}}
+broken.todownload={}
 broken:_download();broken:_finished()
 assert(shown and not finished and not stored)
-local checksum={appletInstallerMenu=function() end,_remove=function() end,_zipSink=function() end,
-    _finished=function() error("incomplete download must not record success") end,
-    _download=function() end}
-assert(compat.apply(checksum,{fs=fs,io=files,showError=function(message) shown=message end}))
-checksum.todownload={Broken={}};checksum:_download();checksum:_finished()
-assert(shown:find("verification did not complete",1,true))
 print("extraction errors wake the task, stop the spinner and prevent false installation bookkeeping")
