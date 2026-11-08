@@ -34,6 +34,14 @@ try:
     else:
         raise AssertionError("sbbase did not start")
 
+    # A client cached across a Base restart must handshake again so Jive
+    # replays its menu subscriptions instead of keeping stale menus.
+    reconnect = post({"channel": "/meta/reconnect",
+                      "clientId": "expired-before-restart"})[0]
+    assert reconnect["successful"] is False
+    assert reconnect["error"] == "402::Unknown client"
+    assert reconnect["advice"]["reconnect"] == "handshake"
+
     client_id = post({"channel": "/meta/handshake",
                       "ext": {"mac": PLAYER}})[0]["clientId"]
     response_path = f"/{client_id}/slim/menustatus/{PLAYER}"

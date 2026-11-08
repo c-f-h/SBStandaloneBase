@@ -43,6 +43,13 @@ struct np_manager {
 static int
 public_metadata_json(const np_status *s, char *out, size_t cap, int length);
 
+static size_t esc(char *out, size_t capacity, const char *text);
+
+size_t np_json_escape(char *out, size_t capacity, const char *text)
+{
+	return esc(out, capacity, text);
+}
+
 /**
  * @brief Handle np monotonic ms.
  * @return Value produced by the operation.

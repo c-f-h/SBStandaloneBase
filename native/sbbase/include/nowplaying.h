@@ -91,6 +91,8 @@ int np_demo(np_manager *m);
 int np_demo_next(np_manager *m);
 int np_playerstatus_json(np_manager *m, char *out, size_t cap);
 int np_public_json(np_manager *m, char *out, size_t cap);
+/* Bounded JSON escaping shared by protocol replies. */
+size_t np_json_escape(char *out, size_t capacity, const char *text);
 /* Handle an LMS command array inside a Comet message. Returns 1 if handled. */
 int np_lms_query_json(
 	np_manager *m, const char *json, size_t len, char *out, size_t cap);
