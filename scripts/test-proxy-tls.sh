@@ -2,7 +2,13 @@
 # Deterministic tests use host loopback TLS servers, never external stations.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-sdk=${SBHTTPSPROXY_ROOT:-/mnt/c/Projects/SBHttpsProxy}
+if [ -n "${SBHTTPSPROXY_ROOT:-}" ]; then
+    sdk=$SBHTTPSPROXY_ROOT
+elif [ -d "$root/../SBHttpsProxy" ]; then
+    sdk="$root/../SBHttpsProxy"
+else
+    sdk=/mnt/c/Projects/SBHttpsProxy
+fi
 toolchain=${ARM_TOOLCHAIN_DIR:-$sdk/build/toolchains/armv5-eabi--musl--stable-2020.02-2}
 curl_prefix=${ARM_TLS_PREFIX:-$sdk/build/arm/prefix}
 wolf_prefix=${ARM_WOLFSSL_PREFIX:-$root/build-proxy-tls/prefix}

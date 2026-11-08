@@ -46,7 +46,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-`scripts/build-arm.sh` automatically reuses the hardware-validated toolchain and static TLS prefix in `C:/Projects/SBHttpsProxy` when run under WSL. Override `SBHTTPSPROXY_ROOT`, `ARM_TOOLCHAIN_DIR`, or `ARM_TLS_PREFIX` for another location. `packaging/build-package.sh` stages the applet and creates the installer ZIP.
+`scripts/build-arm.sh` looks for a sibling `SBHttpsProxy` checkout, then for `C:/Projects/SBHttpsProxy` when run under WSL. In that checkout, `sh arm/fetch-dependencies.sh` and `sh arm/build-arm.sh` prepare the ARM toolchain and static TLS prefix; Base's `sh scripts/build-proxy-tls.sh` builds its own wolfSSL variant. The full Base build also requires the image libraries described in `scripts/build-image-libs.sh`. Override `SBHTTPSPROXY_ROOT`, `ARM_TOOLCHAIN_DIR`, or `ARM_TLS_PREFIX` for another location. `packaging/build-package.sh` stages the applet and creates the installer ZIP.
 
 See `docs/deployment.md`, `docs/recovery.md`, and `docs/testing.md` before device use.
 

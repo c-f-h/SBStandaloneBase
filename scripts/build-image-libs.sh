@@ -19,7 +19,15 @@ for arch in host arm; do
   compiler=$(command -v cc)
   extra=""
   if [ "$arch" = arm ]; then
-    toolchain=${ARM_TOOLCHAIN_DIR:-/mnt/c/Projects/SBHttpsProxy/build/toolchains/armv5-eabi--musl--stable-2020.02-2}
+    if [ -n "${ARM_TOOLCHAIN_DIR:-}" ]; then
+      toolchain=$ARM_TOOLCHAIN_DIR
+    elif [ -n "${SBHTTPSPROXY_ROOT:-}" ]; then
+      toolchain="$SBHTTPSPROXY_ROOT/build/toolchains/armv5-eabi--musl--stable-2020.02-2"
+    elif [ -d "$root/../SBHttpsProxy" ]; then
+      toolchain="$root/../SBHttpsProxy/build/toolchains/armv5-eabi--musl--stable-2020.02-2"
+    else
+      toolchain=/mnt/c/Projects/SBHttpsProxy/build/toolchains/armv5-eabi--musl--stable-2020.02-2
+    fi
     compiler="$toolchain/bin/arm-buildroot-linux-musleabi-gcc"
     extra="-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm -DCMAKE_C_FLAGS=-Os"
   fi

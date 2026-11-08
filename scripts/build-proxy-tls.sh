@@ -2,7 +2,13 @@
 # Rebuild wolfSSL's bounded RSA capacity and legacy AES-GCM key exchange.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-sdk=${SBHTTPSPROXY_ROOT:-/mnt/c/Projects/SBHttpsProxy}
+if [ -n "${SBHTTPSPROXY_ROOT:-}" ]; then
+    sdk=$SBHTTPSPROXY_ROOT
+elif [ -d "$root/../SBHttpsProxy" ]; then
+    sdk="$root/../SBHttpsProxy"
+else
+    sdk=/mnt/c/Projects/SBHttpsProxy
+fi
 toolchain=${ARM_TOOLCHAIN_DIR:-$sdk/build/toolchains/armv5-eabi--musl--stable-2020.02-2}
 cmake=${CMAKE:-$sdk/build/toolchains/cmake-3.31.8-linux-x86_64/bin/cmake}
 source=${WOLFSSL_SOURCE_DIR:-$sdk/build/vendor-arm/wolfssl-5.8.2-stable}

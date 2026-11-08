@@ -18,7 +18,9 @@ esac
 # Reuse the hardware-validated SDK and static TLS libraries from SBHttpsProxy.
 # Override SBHTTPSPROXY_ROOT when that project is not beside SBStandaloneBase.
 if [ -z "${SBHTTPSPROXY_ROOT:-}" ]; then
-  if [ -d /mnt/c/Projects/SBHttpsProxy ]; then
+  if [ -d "$root/../SBHttpsProxy" ]; then
+    SBHTTPSPROXY_ROOT="$root/../SBHttpsProxy"
+  elif [ -d /mnt/c/Projects/SBHttpsProxy ]; then
     SBHTTPSPROXY_ROOT=/mnt/c/Projects/SBHttpsProxy
   else
     SBHTTPSPROXY_ROOT="$root/../../SBHttpsProxy"
