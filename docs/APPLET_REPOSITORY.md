@@ -128,8 +128,7 @@ grep -A20 '"applets"' /mnt/storage/standalonebase/config.json
 ls -l /mnt/sbdata/applet-repository/packages
 wget -O /tmp/package.zip http://127.0.0.1/applets/packages/NAME-VERSION.zip
 sha1sum /tmp/package.zip
-tail -100 /tmp/standalonebase/sbwebserver.log
-tail -100 /tmp/standalonebase/sbbase.log
+grep -E 'sbwebserver:|sbbase:' /var/log/messages | tail -100
 grep -i -E 'applet|extension|install' /var/log/messages | tail -100
 ```
 

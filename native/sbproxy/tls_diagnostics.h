@@ -55,6 +55,7 @@ sb_tls_configure(CURL *curl, sb_tls_diagnostic *diag, sb_http_trace *trace)
 	diag->enabled = enabled && !strcmp(enabled, "1");
 	sb_trace_curl(curl, trace);
 	if (diag->enabled) {
+		curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
 		curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, sb_tls_debug);
 		curl_easy_setopt(curl, CURLOPT_DEBUGDATA, diag);
 	}
@@ -104,7 +105,7 @@ static void sb_tls_finish(CURL *curl,
 		       sizeof detail,
 		       error && *error ? error : curl_easy_strerror(result),
 		       1);
-	sb_trace_log("event=tls_diagnostics id=%s host=%s curl_code=%d "
+	sb_trace_emit("event=tls_diagnostics id=%s host=%s curl_code=%d "
 		     "tls_backend=\"%s\" tls_detail=\"%s\" "
 		     "verification=disabled%s%s%s",
 		     diag->trace->id,

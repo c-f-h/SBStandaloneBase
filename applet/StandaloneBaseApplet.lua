@@ -62,7 +62,9 @@ local function patchArtworkRouting()
     -- the next SqueezePlay process. Package deployment runs the same helper
     -- before restarting SqueezePlay, so the change takes effect immediately.
     os.execute("chmod 755 "..ARTWORK_PATCH.." >/dev/null 2>&1")
-    return os.execute(ARTWORK_PATCH.." >>"..RUN.."/artwork-patch.log 2>&1") == 0
+    local ok = os.execute(ARTWORK_PATCH.." >/dev/null 2>&1") == 0
+    if not ok then migrationLog:error("StandaloneBase: artwork routing patch failed") end
+    return ok
 end
 
 -- mysqueezebox.com has been retired, but older SqueezePlay builds can retain
@@ -171,7 +173,7 @@ local function launch(s)
     if alive(s) then return true end
     os.remove(pidPath(s))
     os.execute("chmod 755 "..ROOT.."/"..s.exe.." >/dev/null 2>&1")
-    local cmd="( "..ROOT.."/"..s.exe.." "..s.args.." >>"..RUN.."/"..s.exe..".log 2>&1 & pid=$!; "..
+    local cmd="( SB_SERVICE_SYSLOG=1 "..ROOT.."/"..s.exe.." "..s.args.." >/dev/null 2>&1 & pid=$!; "..
         "sleep 1; if kill -0 $pid >/dev/null 2>&1; then echo $pid >"..pidPath(s).."; else rm -f "..pidPath(s).."; fi )"
     os.execute(cmd)
     return alive(s)

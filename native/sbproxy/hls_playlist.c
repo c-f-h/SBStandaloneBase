@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
+#include "../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -177,7 +178,7 @@ static void selection_diagnostic(const char *attributes,
 		return;
 	char codecs[256];
 	int present = attribute(attributes, "CODECS", codecs, sizeof codecs);
-	fprintf(stderr,
+	SB_DIAG(
 		"[hls-diag] variant=%u codecs=%s codec_rank=%d "
 		"bandwidth_attribute=%d bandwidth=%llu decision=%s\n",
 		index,

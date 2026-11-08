@@ -8,6 +8,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "image_render.h"
 #include "settings.h"
+/* Forked image jobs have no independent trace budget. Their parent reports
+ * outcomes using Result; detailed worker tracing stays disabled. */
+#define SB_HTTP_TRACE_DISABLED 1
 #include "../../common/http_trace.h"
 #include "auth.h"
 #include "remote.h"
@@ -20,6 +23,7 @@
 #include <netdb.h>
 #include <signal.h>
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -724,7 +728,6 @@ convert_file(const char *input, const char *output, int width, int height, const
 	if (pid < 0)
 		return 503;
 	if (!pid) {
-        setenv("SB_IMAGE_TRACE_ID",trace_id,1);
 		execl(executable,
 		      executable,
 		      "--input",
@@ -859,14 +862,7 @@ static void worker(int pipe_fd,
 			goto send;
 		}
 	}
-	fprintf(stderr,
-		"[image] cache miss; %s host=%s requested=%dx%d input_limit=%u\n",
-		body ? "local" : "remote",
-		body ? "upload" : source->host,
-		width,
-		height, (unsigned)job.input_limit);
 	if (!body) {
-		fprintf(stderr, "[svg-image] download start\n");
 		fetched = download_bounded(*source, input,trace.id,8000);
 		if (fetched.status != 200 || !fetched.size) {
 			result.status = fetched.status == 403 ||
@@ -880,9 +876,6 @@ static void worker(int pipe_fd,
             goto local_done;
 		}
 		body_size = fetched.size;
-		fprintf(stderr,
-			"[svg-image] download complete %zu bytes\n",
-			body_size);
 	}
 	if (body) {
 		int fd = open(input, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
@@ -944,12 +937,6 @@ send:
     sb_trace_end(&trace,(int)result.status,result.size,result.status>=400 ? "image fetch or decode failed" : NULL);
 	if (write_all(pipe_fd, &result, sizeof result) && png)
 		write_all(pipe_fd, png, png_size);
-	if (result.status != 200 || getenv("SB_IMAGE_DIAGNOSTICS"))
-		fprintf(stderr,
-			"[svg-image] result=%u cache=%u bytes=%u\n",
-			result.status,
-			result.cached,
-			result.size);
 	free(fetched.body);
 	free(png);
 }
@@ -1197,7 +1184,7 @@ void image_render_tick(struct mg_mgr *mgr)
 		}
 	}
 	if (timed_out) {
-		fprintf(stderr, "[svg-image] worker deadline exceeded\n");
+		SB_DIAG( "[svg-image] worker deadline exceeded\n");
 		kill(-job.pid, SIGKILL);
 		ended = 1;
 	}
@@ -1218,10 +1205,14 @@ void image_render_tick(struct mg_mgr *mgr)
         snprintf(fallback_backoff[i].key,sizeof fallback_backoff[i].key,"%s",job.key);
         fallback_backoff[i].until=mg_millis()+60000;
     }
-	if (result.status != 200 && !timed_out)
-		fprintf(stderr,
-			"[svg-image] job failed status=%u\n",
-			result.status);
+	/* Log outcomes in the parent so every image job shares its service-log
+	 * budget. The result pipe carries job results, not diagnostic messages. */
+	if (!timed_out && (result.status != 200 || getenv("SB_IMAGE_DIAGNOSTICS")))
+		SB_DIAG(
+			"[svg-image] result=%u cache=%u bytes=%u\n",
+			result.status,
+			result.cached,
+			result.size);
 	for (unsigned i = 0; i < job.clients_count; i++) {
 		for (struct mg_connection *c = mgr->conns; c; c = c->next) {
 			if (c->id != job.clients[i] || c->is_closing)

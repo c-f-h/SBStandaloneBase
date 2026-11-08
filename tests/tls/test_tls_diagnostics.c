@@ -12,10 +12,9 @@
 static char records[8192];
 
 /** Capture syslog records for assertions instead of writing to system logs. */
-static void capture(int priority, const char *format, ...)
+static void capture(const char *format, ...)
 {
 	va_list args;
-	(void)priority;
 	va_start(args, format);
 	vsnprintf(records + strlen(records),
 		  sizeof records - strlen(records),
@@ -24,7 +23,9 @@ static void capture(int priority, const char *format, ...)
 	va_end(args);
 }
 
-#define syslog capture
+#define SB_SERVICE_LOG_ENABLED 1
+#define sb_service_log capture
+int sb_service_syslog_enabled = 1;
 #include "../../native/sbproxy/tls_diagnostics.h"
 
 /** Exercise default-off and enabled diagnostics with adversarial synthetic

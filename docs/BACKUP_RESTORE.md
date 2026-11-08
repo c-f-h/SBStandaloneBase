@@ -101,7 +101,7 @@ retains the restore lock and reports failure for deliberate local recovery.
 ## Recovery and diagnostics
 
 The browser reports accepted, busy, succeeded or failed/unknown completion.
-Inspect `/tmp/standalonebase/backup-restore.log` for helper failures and the
+Inspect the system log for helper failures and the
 configuration root's `backup-result.json` for the last result. A busy state that
 survives a reboot needs local inspection of `.backup-restore.lock` and the
 referenced private staging directory. Do not blindly clear the lock, delete

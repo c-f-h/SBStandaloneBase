@@ -74,9 +74,10 @@ working storage and approximately 3.4 MiB peak host process RSS. On the Radio,
 the Marcher PNG became 53,453 bytes; cold conversion took about 7.1 seconds,
 and a subsequent cached HTTP request completed in about 0.4 seconds over SSH.
 This firmware reports zero for `ru_maxrss`, so that field is unavailable on
-the device rather than an actual zero-memory claim. Measurements appear in
-`/tmp/standalonebase/sbwebserver.log`. Download sizes, source host, output
-dimensions and renderer errors are logged without source URL query strings.
+the device rather than an actual zero-memory claim. These measurements used
+the former service-file diagnostics. Current builds report bounded parent-side
+image outcomes through `/var/log/messages`; detailed worker and renderer
+traces are disabled. See [service logging](SERVICE_LOGGING.md).
 
 ## Last.fm progressive JPEG fix (23 October 2026)
 
@@ -96,12 +97,13 @@ input file -> svgpngrenderer signature detection -> libjpeg/libpng -> scaled
 scanlines and integer area fit -> libpng RGBA output -> atomic cache -> HTTP
 image/png. File extensions and Content-Type do not select the decoder.
 
-Renderer diagnostics now emit `HTTPTRACE event=image_decode` into syslog
-(`/var/log/messages`) and include the image-render trace ID, format and
-category. Categories distinguish unsupported_format (69), invalid_image (65),
-decoder_failure (74), resource_limit (75), and encoding_failure (73).
-Library decoder messages and sampling/memory details remain in renderer
-stderr (`/tmp/standalonebase/sbwebserver.log`). The service keeps 415 for
+Detailed worker and renderer HTTP traces are disabled. The parent webserver
+logs image failure status and timeouts through its bounded service logger;
+`SB_IMAGE_DIAGNOSTICS` also enables cache status and output size on success.
+Direct renderer invocations retain stderr diagnostics. Categories distinguish
+unsupported_format (69), invalid_image (65), decoder_failure (74),
+resource_limit (75), and encoding_failure (73). Applet-launched services
+discard renderer stderr. The service keeps 415 for
 unsupported/invalid/decoder failures and 503 for resource/output failures.
 SVG rendering and unrelated network/artwork behavior are unchanged.
 
@@ -246,11 +248,9 @@ dependencies. There is no retry loop or alternate external provider.
 
 ### Diagnostics and validation
 
-Failures eligible for fallback log trace-linked `artwork_local`,
-`artwork_fallback`, `artwork_fallback_result` and final `image_result` events.
-Replacement format, bytes, HTTP status and conversion result are distinguished.
-The final source is `local`, `external_fallback` or `cache`. Normal local success
-adds no extra fallback logging. The prior JPEG decoder diagnostics are retained.
+Detailed fallback worker traces are disabled along with other image-worker
+traces. Parent-side outcome logging reports the final HTTP status, cache status
+and output size without copying diagnostics through the result pipe.
 
 Deterministic tests use a mock origin and mock existing HTTPS proxy, with real
 workers/renderers. Run:

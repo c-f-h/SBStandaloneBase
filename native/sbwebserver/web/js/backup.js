@@ -57,9 +57,9 @@
         for (let n = 0; n < 90 && section.isConnected; n++) {
           await new Promise(resolve => setTimeout(resolve, 1000));
           const status = await load('/api/backup/status');
-          if (status.result && status.result.ok === false) throw new Error('Restore failed. Check /tmp/standalonebase/backup-restore.log; configuration may remain locked if recovery is needed.');
+          if (status.result && status.result.ok === false) throw new Error('Restore failed. Check the system log; configuration may remain locked if recovery is needed.');
           if (!status.busy) {
-            if (!status.result || !status.result.ok) throw new Error('Restore did not complete successfully. Check /tmp/standalonebase/backup-restore.log.');
+            if (!status.result || !status.result.ok) throw new Error('Restore did not complete successfully. Check the system log.');
             message.textContent = 'Configuration restored. SqueezePlay is starting. Review alarms before enabling them.';
             return;
           }

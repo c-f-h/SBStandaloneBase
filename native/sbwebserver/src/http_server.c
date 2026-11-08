@@ -23,6 +23,7 @@
 #include "firmware.h"
 #include "backup.h"
 #include <stdio.h>
+#include "../../common/service_log_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -792,7 +793,7 @@ int http_server_run(int port, const char *root)
 	struct mg_mgr mgr;
 	mg_mgr_init(&mgr);
 	if (!mg_http_listen(&mgr, url, fn, &s)) {
-		fprintf(stderr, "Cannot listen on %s\n", url);
+		SB_DIAG( "Cannot listen on %s\n", url);
 		remote_free();
 		auth_free();
 		return 1;

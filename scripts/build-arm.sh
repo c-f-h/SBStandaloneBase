@@ -58,19 +58,19 @@ image_prefix="${ARM_IMAGE_PREFIX:-$root/build-image-arm/prefix}"
 test -f "$image_prefix/lib/libz.a" || { echo "Run scripts/build-image-libs.sh first" >&2; exit 1; }
 mkdir -p "$out"
 
-"$cc" -static $flags -std=c99 -Wall -Wextra -Wpedantic -Wl,--gc-sections \
-  -I"$root/native/sbbase/include" "$root/native/sbbase/src/main.c" \
+"$cc" -static $flags -std=c99 -Wall -Wextra -Wpedantic -Wl,--gc-sections -DSB_SERVICE_LOG_ENABLED=1 \
+  -I"$root/native/sbbase/include" "$root/native/sbbase/src/main.c" "$root/native/common/service_log.c" \
   "$root/native/sbbase/src/protocol.c" "$root/native/sbbase/src/nowplaying.c" \
   "$root/native/sbbase/src/alarms.c" "$root/native/sbbase/src/sleep.c" -o "$out/sbbase"
 
 "$cc" -static $flags -std=c99 -Wall -Wextra -pthread -Wl,--gc-sections \
-  -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -DMG_ENABLE_EPOLL=0 -DMG_ENABLE_POLL=1 \
+  -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -DSB_SERVICE_LOG_ENABLED=1 -DMG_ENABLE_EPOLL=0 -DMG_ENABLE_POLL=1 \
   -DMG_ENABLE_DIRLIST=0 -DMG_ENABLE_SSI=0 -I"$root/native/sbwebserver/src" -I"$image_prefix/include" -I"$root/native/sbbase/include" \
   -I"$root/native/sbwebserver/third_party" "$root/native/sbwebserver/src/"*.c \
-  "$root/native/sbwebserver/third_party/mongoose.c" "$root/native/sbbase/src/alarms.c" "$root/native/sbbase/src/nowplaying.c" "$image_prefix/lib/libz.a" -o "$out/sbwebserver"
+  "$root/native/sbwebserver/third_party/mongoose.c" "$root/native/common/service_log.c" "$root/native/sbbase/src/alarms.c" "$root/native/sbbase/src/nowplaying.c" "$image_prefix/lib/libz.a" -o "$out/sbwebserver"
 
 "$cc" -static $flags -std=c99 -Wall -Wextra -Wpedantic -pthread -Wl,--gc-sections \
-  -D_GNU_SOURCE -I"$wolf_prefix/include" -I"$tls_prefix/include" "$root/native/sbproxy/sbproxy.c" \
+  -D_GNU_SOURCE -DSB_SERVICE_LOG_ENABLED=1 -I"$wolf_prefix/include" -I"$tls_prefix/include" "$root/native/sbproxy/sbproxy.c" "$root/native/common/service_log.c" \
   "$root/native/sbproxy/hls_playlist.c" "$root/native/sbproxy/hls_audio.c" "$root/native/sbproxy/hls_relay.c" \
   "$root/native/sbproxy/hls_id3.c" "$root/native/sbproxy/hls_metadata.c" \
   "$tls_prefix/lib/libcurl.a" "$wolf_prefix/lib/libwolfssl.a" -o "$out/sbproxy"
