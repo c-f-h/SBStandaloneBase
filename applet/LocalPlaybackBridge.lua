@@ -5,6 +5,11 @@ local SocketHttp = require("jive.net.SocketHttp")
 local RequestHttp = require("jive.net.RequestHttp")
 local json = require("json")
 local manager, network = appletManager, jnt
+local log
+do
+    local ok, logging = pcall(require,"jive.utils.log")
+    if ok then log = logging.logger("StandaloneBase.localplayback") end
+end
 local M = {}
 M.__index = M
 local MARKER = "/tmp/standalonebase/local-playback-active"
@@ -44,9 +49,17 @@ function M.new(options)
         token=0, seen={}},M)
 end
 
+function M:_diagnostic(message)
+    local now=self.now()
+    if log and (not self.lastDiagnostic or elapsed(now,self.lastDiagnostic)>=5000) then
+        self.lastDiagnostic=now
+        log:warn("Local playback bridge: ",message)
+    end
+end
+
 function M:_request(method,path,payload,callback)
     local capability=self.capability()
-    if type(capability)~="string" or #capability<32 then return false end
+    if type(capability)~="string" or #capability<32 then self:_diagnostic("capability unavailable"); return false end
     self.http=self.http or self.socket()
     self.token=self.token+1
     local token=self.token
@@ -65,12 +78,15 @@ function M:_request(method,path,payload,callback)
             local valid,code=pcall(responseRequest.t_getResponseStatus,responseRequest)
             if valid then status=code end
         end
+        if not ok or type(decoded)~="table" then
+            self:_diagnostic("response rejected: method="..method.." status="..tostring(status).." data="..type(data).." error="..tostring(err~=nil))
+        end
         callback(ok and type(decoded)=="table" and decoded or nil,status)
     end,method,path,{headers={Connection="close",["X-Remote-Capability"]=capability,
         ["Content-Type"]="application/json",["Content-Length"]=tostring(body and #body or 0)},
-        t_bodySource=function() if body and not sent then sent=true; return body end end})
+        t_bodySource=body and function() if not sent then sent=true; return body end end or nil})
     local ok=pcall(function() self.http:fetch(request) end)
-    if not ok then self.busy=false; return false end
+    if not ok then self.busy=false; self:_diagnostic("request dispatch failed"); return false end
     return true
 end
 
@@ -145,7 +161,7 @@ function M:_fetch()
     local started=self.now()
     self.lastFetch=started
     self:_request("GET","/api/internal/local-playback/commands",nil,function(response)
-        if not response or response.api_version~=1 or not id(response.boot_id) or type(response.commands)~="table" or #response.commands>4 then return end
+        if not response or response.api_version~=1 or not id(response.boot_id) or type(response.commands)~="table" or #response.commands>4 then self:_diagnostic("command envelope rejected"); return end
         if self.boot and self.boot~=response.boot_id then
             if self.active then local old=identity(self.active); old.action="stop"; self:_service("controlStandaloneFile",old) end
             self.active=nil; self.seen={}
@@ -154,7 +170,7 @@ function M:_fetch()
         for _, command in ipairs(response.commands) do
             if not tuple(command) or command.boot_id~=response.boot_id or not integer(command.sequence,1) or
                 (command.action~="start" and command.action~="pause" and command.action~="play" and command.action~="stop" and command.action~="heartbeat") or
-                not integer(command.lease_ms,0) or command.lease_ms>30000 then return end
+                not integer(command.lease_ms,0) or command.lease_ms>30000 then self:_diagnostic("command fields rejected"); return end
             retained[command.sequence]=self.seen[command.sequence]
         end
         self.boot=response.boot_id; self.seen=retained
@@ -175,13 +191,19 @@ function M:tick()
     local now=self.now()
     if self.busy then
         if elapsed(now,self.requestAt)<5000 then return end
+        self:_diagnostic("request timeout")
         self.token=self.token+1; self.busy=false
         local http=self.http; self.http=nil
         if http then pcall(function() http:close("Local playback timeout") end) end
     end
     if not self.marker() then
+        self.markerObserved=nil
         self.pending=nil; self.batch=nil; self.active=nil; self.seen={}; self.lastFetch=nil; self.resync=false
         return
+    end
+    if not self.markerObserved then
+        self.markerObserved=true
+        if log then log:info("Local playback bridge: active marker observed") end
     end
     if self.pending then
         local pending=self.pending
