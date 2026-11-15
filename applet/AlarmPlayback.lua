@@ -115,6 +115,13 @@ function M:start(player, status)
     local source = status.sb_alarm_source
     local radio = self:radio(source and source:match("^sbpreset://[1-6]$") ~= nil)
     local stream = radio and radio.streamPlayer
+    -- A laptop track is a temporary owner, never a durable alarm source. Release
+    -- it before stock fallback/preset audio touches the shared native decoder.
+    local transient = stream and stream.ownsPlayback and stream.desiredStation and
+        (stream.desiredStation.kind == "local_file" or stream.desiredStation.transient)
+    if transient then
+        stream:stop(nil, "preempted")
+    end
     local preset = source and tonumber(source:match("^sbpreset://([1-6])$"))
     self:cancelFade()
     if preset then
@@ -128,7 +135,7 @@ function M:start(player, status)
             player:playFileInLoop("applets/AlarmSnooze/alarm.mp3")
         end
     elseif source == "CURRENT_PLAYLIST" and stream and stream:getCurrentStation()
-        and (stream.ownsPlayback or player:getPlayMode() ~= "play") then
+        and (transient or stream.ownsPlayback or player:getPlayMode() ~= "play") then
         self.radioAlarm = radio
         if not stream:isPlaying() then radio:_playStation(stream:getCurrentStation()) end
     else

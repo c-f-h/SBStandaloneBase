@@ -121,3 +121,25 @@ fresh:notify_playerSleepChange(player);assert(player.stops==beforeSleep+1)
 server={id="external-lms"};status.sb_sleep_serial=2
 bridge:notify_playerSleepChange(player);assert(player.stops==beforeSleep+1)
 print("alarm playback and sleep expiry/handoff tests passed")
+
+-- A temporary laptop file is preempted before alarm audio is selected. Current
+-- playlist can fall back to the durable Radio selection, never the laptop URL.
+server={id=migration.LOCAL_UUID}
+stream.desiredStation={kind="local_file",transient=true,url="http://laptop/temporary.mp3"}
+stream.ownsPlayback=true;stream.playing=true
+stream.stop=function(self,_,cause)
+    self.stops=self.stops+1;self.ownsPlayback=false;self.playing=false;self.desiredStation=nil
+    self.lastCause=cause
+end
+local plays=radio.plays
+player.getPlayMode=function() return "play" end -- status can lag native stop
+event(110,"start","CURRENT_PLAYLIST")
+assert(stream.lastCause=="preempted" and not stream.desiredStation)
+assert(radio.plays==plays+1 and radio.station.name=="saved station")
+event(111,"stop")
+stream.desiredStation={kind="local_file",transient=true}
+stream.ownsPlayback=true;stream.playing=true
+local count=player.tones
+event(112,"start","sb-tone://default")
+assert(stream.lastCause=="preempted" and not stream.ownsPlayback and player.tones==count+1)
+print("Local-file alarm preemption and durable current-playlist fallback passed")
