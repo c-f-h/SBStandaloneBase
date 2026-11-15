@@ -172,7 +172,7 @@ function M:_fetch()
         for _, command in ipairs(response.commands) do
             if not tuple(command) or command.boot_id~=response.boot_id or not integer(command.sequence,1) or
                 (command.action~="start" and command.action~="pause" and command.action~="play" and command.action~="stop" and command.action~="heartbeat") or
-                not integer(command.lease_ms,0) or command.lease_ms>30000 then self:_diagnostic("command fields rejected"); return end
+                not integer(command.lease_ms,0) or command.lease_ms>30000 then self:_diagnostic("command fields rejected: tuple="..tostring(tuple(command)).." boot="..tostring(command.boot_id==response.boot_id).." seq="..type(command.sequence)..":"..tostring(command.sequence).." gen="..type(command.generation)..":"..tostring(command.generation).." action="..type(command.action)..":"..tostring(command.action).." lease="..type(command.lease_ms)..":"..tostring(command.lease_ms).." sidlen="..tostring(type(command.session_id)=="string" and #command.session_id or -1)); return end
             retained[command.sequence]=self.seen[command.sequence]
         end
         self.boot=response.boot_id; self.seen=retained
