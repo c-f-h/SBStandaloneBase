@@ -10,9 +10,9 @@ static uint64_t clock_base;
 static unsigned clock_reads;
 static int maintenance;
 uint64_t __wrap_mg_millis(void) { return clock_base + clock_reads++; }
-uint64_t auth_session_principal(struct mg_http_message *m, time_t *expires)
+uint64_t auth_request_principal(struct mg_connection *c, struct mg_http_message *m, time_t *expires)
 {
-    (void)m; (void)expires; return 1;
+    (void)c; (void)m; (void)expires; return 1;
 }
 int auth_origin_ok(struct mg_http_message *m) { (void)m; return 1; }
 int remote_internal_authorized(struct mg_connection *c, struct mg_http_message *m)

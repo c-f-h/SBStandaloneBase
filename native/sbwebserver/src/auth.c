@@ -219,6 +219,26 @@ uint64_t auth_session_principal(struct mg_http_message *m, time_t *expires)
 	return 0;
 }
 
+int auth_trusted_lan(void)
+{
+    const char *mode = getenv("SB_TRUSTED_LAN");
+    return mode && !strcmp(mode, "1");
+}
+
+uint64_t auth_request_principal(struct mg_connection *c, struct mg_http_message *m, time_t *expires)
+{
+    if (auth_trusted_lan()) {
+        const unsigned char *ip = c->rem.ip;
+        if (expires) *expires = 0;
+        if (c->rem.is_ip6 || !(ip[0] == 10 || ip[0] == 127 ||
+            (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
+            (ip[0] == 192 && ip[1] == 168))) return 0;
+        return UINT64_C(0x8000000000000000) | ((uint64_t)ip[0] << 24) |
+            ((uint64_t)ip[1] << 16) | ((uint64_t)ip[2] << 8) | ip[3];
+    }
+    return auth_session_principal(m, expires);
+}
+
 int auth_session_ok(struct mg_http_message *m, time_t *expires)
 {
 	return auth_session_principal(m, expires) != 0;
@@ -274,6 +294,7 @@ void auth_free(void)
  */
 int auth_pairing_protected(void)
 {
+	if (auth_trusted_lan()) return 0;
 	if (A.pin[0] && A.pin_expires > time(NULL))
 		return 1;
 	if (A.pin[0]) {
@@ -417,6 +438,12 @@ static int issue_pin(char out[7])
 static void
 internal(struct mg_connection *c, struct mg_http_message *m, int allowed)
 {
+    if (auth_trusted_lan()) {
+        if (!allowed || !auth_origin_ok(m)) failure(c,403,"Request rejected");
+        else json(c,200,"{\"ok\":true,\"pairingRequired\":false}",NULL);
+        return;
+    }
+
 	char pin[7], b[160];
 	if (!allowed) {
 		failure(c, 403, "Internal authentication failed");
@@ -552,7 +579,11 @@ int auth_handle(struct mg_connection *c,
 		return 1;
 	}
 	if (eq(m->uri, "/api/auth/status")) {
-		int ok = auth_session_ok(m, &expires);
+		int ok = auth_request_principal(c, m, &expires) != 0;
+        if (auth_trusted_lan()) {
+            json(c, 200, ok ? "{\"authenticated\":true,\"pairingRequired\":false,\"access\":\"trusted_lan\"}" : "{\"authenticated\":false,\"pairingRequired\":false,\"access\":\"trusted_lan\"}", NULL);
+            return 1;
+        }
 		snprintf(b,
 			 sizeof b,
 			 "{\"authenticated\":%s%s%ld%s}",
@@ -566,6 +597,11 @@ int auth_handle(struct mg_connection *c,
 		return 1;
 	}
 	if (eq(m->uri, "/api/auth/pair")) {
+        if (auth_trusted_lan()) {
+            if (!eq(m->method, "POST") || !auth_origin_ok(m) || !auth_request_principal(c,m,NULL)) failure(c,403,"Request rejected");
+            else json(c,200,"{\"authenticated\":true,\"pairingRequired\":false}",NULL);
+            return 1;
+        }
 		pair(c, m);
 		return 1;
 	}
@@ -583,7 +619,7 @@ int auth_handle(struct mg_connection *c,
 		return 1;
 	}
 	if (eq(m->uri, "/api/auth/revoke-all")) {
-		if (!auth_session_ok(m, NULL) || !eq(m->method, "POST") ||
+		if (!auth_request_principal(c, m, NULL) || !eq(m->method, "POST") ||
 		    !auth_origin_ok(m)) {
 			failure(c, 403, "Request rejected");
 			return 1;

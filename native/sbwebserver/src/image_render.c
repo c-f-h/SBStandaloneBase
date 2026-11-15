@@ -992,7 +992,7 @@ int image_render_handle(struct mg_connection *c, struct mg_http_message *m)
 		image_error(c, 405);
 		return 1;
 	}
-	int session = auth_session_ok(m, NULL);
+	int session = auth_request_principal(c, m, NULL) != 0;
 	if (!session &&
 	    !(post ? remote_internal_authorized(c, m) : local_artwork(c, m))) {
 		image_error(c, 401);

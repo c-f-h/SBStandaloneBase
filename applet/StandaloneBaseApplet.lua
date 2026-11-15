@@ -174,7 +174,7 @@ local function launch(s)
     if alive(s) then return true end
     os.remove(pidPath(s))
     os.execute("chmod 755 "..ROOT.."/"..s.exe.." >/dev/null 2>&1")
-    local cmd="( SB_SERVICE_SYSLOG=1 "..(s.exe=="sbwebserver" and "SB_CATALOG_SYNC_DISABLED=1 " or "")..ROOT.."/"..s.exe.." "..s.args.." >/dev/null 2>&1 & pid=$!; "..
+    local cmd="( SB_SERVICE_SYSLOG=1 "..(s.exe=="sbwebserver" and "SB_CATALOG_SYNC_DISABLED=1 SB_TRUSTED_LAN=1 " or "")..ROOT.."/"..s.exe.." "..s.args.." >/dev/null 2>&1 & pid=$!; "..
         "sleep 1; if kill -0 $pid >/dev/null 2>&1; then echo $pid >"..pidPath(s).."; else rm -f "..pidPath(s).."; fi )"
     os.execute(cmd)
     return alive(s)
@@ -269,52 +269,8 @@ function menu(self)
     window:addWidget(menu); window:show()
 end
 function webAccessMenu(self)
-    local window=Window("text_list","Web Access")
-    local menu=SimpleMenu("menu")
-    menu:setHeaderWidget(Textarea("help_text","Pair a browser without SSH. Pairing actions must be selected on the physical Radio."))
-    menu:addItem({text="Show Pairing Code",callback=function() if not self.remoteBridge:isInjecting() then self:showPairingCode(window) end end})
-    menu:addItem({text="Revoke All Web Sessions",callback=function() if not self.remoteBridge:isInjecting() then self:confirmWebRevoke(window) end end})
-    window:addWidget(menu); window:show()
-end
-function showPairingCode(self,previous)
-    self.remoteBridge:webAccess("start",function(data,err)
-        if err or not data then self:webAccessError(previous,"Could not create a pairing code."); return end
-        local pin=data:match('"pin"%s*:%s*"(%d%d%d%d%d%d)"')
-        local seconds=tonumber(data:match('"expiresIn"%s*:%s*(%d+)')) or 120
-        if not pin then self:webAccessError(previous,"The pairing service returned an invalid response."); return end
-        if previous then previous:hide() end
-        local window=Window("text_list","Web Access")
-        window:setAllowScreensaver(false)
-        local menu=SimpleMenu("menu")
-        menu:setHeaderWidget(Textarea("help_text","Enter this code in the Standalone Base web page. Remote screen capture is disabled while the code is active."))
-        local pinItem={text="Pairing code: "..pin:sub(1,3).." "..pin:sub(4,6),style="item_info"}
-        local address=NetworkAddress.current()
-        local addressItem={text=address and ("Web access: http://"..address) or "Web access: IP address unavailable",style="item_info"}
-        local expiresItem={text="Expires in 02:00",style="item_info"}
-        menu:addItem(pinItem); menu:addItem(addressItem); menu:addItem(expiresItem)
-        local remaining=seconds
-        local timer
-        timer=Timer(1000,function()
-            remaining=remaining-1
-            if remaining<=0 then timer:stop(); menu:setText(expiresItem,"Code expired")
-            else menu:setText(expiresItem,string.format("Expires in %02d:%02d",math.floor(remaining/60),remaining%60)) end
-        end); timer:start()
-        menu:addItem({text="Cancel Pairing",callback=function() timer:stop(); self.remoteBridge:webAccess("cancel",function() end); window:hide() end})
-        window:addWidget(menu); window:show()
-    end)
-end
-function confirmWebRevoke(self,previous)
-    local window=Window("text_list","Revoke Web Sessions?")
-    local menu=SimpleMenu("menu")
-    menu:setHeaderWidget(Textarea("help_text","Every paired browser will be logged out immediately."))
-    menu:addItem({text="Cancel",callback=function() window:hide() end})
-    menu:addItem({text="Revoke All",callback=function()
-        if self.remoteBridge:isInjecting() then return end
-        self.remoteBridge:webAccess("revoke-all",function(data,err)
-            window:hide(); if err or not data then self:webAccessError(previous,"Session revocation failed.") else self:webAccessError(previous,"All web sessions were revoked.") end
-        end)
-    end})
-    window:addWidget(menu); window:show()
+    local address=NetworkAddress.current()
+    self:webAccessError(nil,"PIN pairing is disabled on this trusted private network. Open "..(address and ("http://"..address) or "the Touch IP address").." in a browser. Devices on this network can manage the Touch without a PIN.")
 end
 function webAccessError(self,previous,message)
     if previous then previous:hide() end

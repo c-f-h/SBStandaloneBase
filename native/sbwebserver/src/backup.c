@@ -367,7 +367,7 @@ int backup_headers(struct mg_connection *c, struct mg_http_message *m)
 		return 0;
 	int status = 0;
 	struct mg_str *length = mg_http_get_header(m, "Content-Length");
-	if (!auth_session_ok(m, NULL))
+	if (!auth_request_principal(c, m, NULL))
 		status = 401;
 	else if (!length || mg_http_get_header(m, "Transfer-Encoding"))
 		status = 411;

@@ -209,7 +209,7 @@ writable(Server *s, struct mg_connection *c, struct mg_http_message *m)
 		error(c, 403, "Cross-origin write rejected");
 		return 0;
 	}
-	if (!auth_session_ok(m, NULL)) {
+	if (!auth_request_principal(c, m, NULL)) {
 		error(c, 401, "Browser session required");
 		return 0;
 	}
@@ -226,7 +226,7 @@ writable(Server *s, struct mg_connection *c, struct mg_http_message *m)
 static int
 radio_auth(Server *s, struct mg_connection *c, struct mg_http_message *m)
 {
-	if (!auth_session_ok(m, NULL)) {
+	if (!auth_request_principal(c, m, NULL)) {
 		error(c, 401, "Browser session required");
 		return 0;
 	}
@@ -566,7 +566,7 @@ normal(Server *s, struct mg_connection *c, struct mg_http_message *m)
 		is(m->uri, "/webserver-settings") ||
 		(m->uri.len >= 18 &&
 		 !memcmp(m->uri.buf, "/applets/packages/", 18));
-	if (protected_route && !auth_session_ok(m, NULL)) {
+	if (protected_route && !auth_request_principal(c, m, NULL)) {
 		error(c, 401, "Browser pairing required");
 		return;
 	}

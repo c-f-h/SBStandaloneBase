@@ -280,3 +280,17 @@ if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAK
       ${CMAKE_CURRENT_SOURCE_DIR}/test_sbbase_service_log.py $<TARGET_FILE:sbproxy> proxy)
   endif()
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  add_executable(test_trusted_lan auth/test_trusted_lan.c
+    ../native/sbwebserver/src/auth.c ../native/sbwebserver/third_party/mongoose.c)
+  target_include_directories(test_trusted_lan PRIVATE ../native/sbwebserver/src ../native/sbwebserver/third_party)
+  target_compile_definitions(test_trusted_lan PRIVATE _GNU_SOURCE MG_ENABLE_EPOLL=0 MG_ENABLE_POLL=1)
+  target_compile_options(test_trusted_lan PRIVATE -UNDEBUG)
+  target_link_libraries(test_trusted_lan PRIVATE Threads::Threads)
+  add_test(NAME trusted_lan_peers COMMAND test_trusted_lan)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME trusted_lan_http COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/auth/test_trusted_lan.py $<TARGET_FILE:sbwebserver> ${CMAKE_SOURCE_DIR}/native/sbwebserver/web)
+  endif()
+endif()

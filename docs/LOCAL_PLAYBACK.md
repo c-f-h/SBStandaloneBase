@@ -159,3 +159,28 @@ a subsequent full build clears it. Before packaging, compare the five retained
 native files against the verified deployment package by SHA-256, and record
 both Base/Radio source commits and every changed package entry. A targeted build
 alone does not establish that the retained payloads match the device.
+
+
+## Local trusted-LAN deployment (15 November 2026)
+
+At the user's explicit request, the local `touch-deploy` applet launches the
+webserver with `SB_TRUSTED_LAN=1`. Every user-facing playback and management
+path then accepts the actual RFC1918 IPv4 peer (and device loopback) without a
+PIN or cookie. The browser opens directly; Web Access shows the device address
+instead of a pairing code. PIN issuance is disabled in this mode. Access is not
+restricted to one laptop: other devices on the private network can manage the
+Touch. IPv6, public/unspecified/multicast source addresses and forwarded identity
+headers do not grant trusted access.
+
+The engine's ownership principal is a separate high-bit namespace containing
+the actual IPv4 peer, so one peer cannot control another peer's session. Processes
+sharing an address share this trust identity; generation/session guards remain.
+Origin checks, read-only and maintenance exclusions, request bounds, audio URL
+peer/origin restrictions and capability-authenticated loopback bridges remain.
+Firmware's independent physical-action guards remain; those are not pairing PINs.
+
+Without the explicit environment flag, the server retains the paired default
+for upstream use and regression fixtures. `trusted_lan_peers` exercises the real
+auth implementation's source-address boundaries; `trusted_lan_http` checks the
+actual PIN-free server, browser/playback access, disabled PIN issuance and the
+remaining internal/Origin/read-only guards. Existing paired-mode tests still run.

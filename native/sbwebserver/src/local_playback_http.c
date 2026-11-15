@@ -267,7 +267,7 @@ int local_playback_http_handle(struct mg_connection *c, struct mg_http_message *
     if (internal) {
         if (!remote_internal_authorized(c, m)) { error(c, 403, "unauthorized"); return 1; }
     } else {
-        principal = auth_session_principal(m, NULL);
+        principal = auth_request_principal(c, m, NULL);
         if (!principal) { error(c, 401, "unauthorized"); return 1; }
     }
     if (!playback) { error(c, 503, "bridge_unavailable"); return 1; }

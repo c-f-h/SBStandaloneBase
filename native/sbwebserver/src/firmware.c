@@ -1033,7 +1033,7 @@ int firmware_upload_event(struct mg_connection *c,
 	struct mg_str *legacy_sha = mg_http_get_header(m, "X-Firmware-SHA256");
 	char digest[65] = {0}, directory[400];
 	uint64_t size = 0;
-	if (!auth_session_ok(m, NULL)) {
+	if (!auth_request_principal(c, m, NULL)) {
 		code = 401;
 		error = "Browser pairing required";
 		goto reject;
