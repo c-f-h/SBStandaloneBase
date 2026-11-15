@@ -2,6 +2,7 @@
 #define SB_AUTH_H
 #include "mongoose.h"
 #include <time.h>
+#include <stdint.h>
 
 void auth_init(void);
 void auth_free(void);
@@ -10,6 +11,8 @@ int auth_handle(struct mg_connection *c,
 		struct mg_http_message *m,
 		int internal_ok);
 int auth_session_ok(struct mg_http_message *m, time_t *expires);
+/* Opaque per-pairing principal; zero means unauthenticated. Never a cookie. */
+uint64_t auth_session_principal(struct mg_http_message *m, time_t *expires);
 int auth_origin_ok(struct mg_http_message *m);
 int auth_pairing_protected(void);
 void auth_revoke_all(void);

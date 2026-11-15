@@ -1,0 +1,142 @@
+# Local playback API v1
+
+TouchPlay milestone 2 implements host-tested control and bridge support.
+Hardware/audio and coordinated deployment qualification remain milestone 4.
+Native clients and persistent scoped pairing are milestone 5. Development uses
+an existing browser cookie obtained through physical Web Access PIN pairing.
+The trusted-LAN HTTP transport does not encrypt credentials or audio.
+
+This API dispatches before the general management gate, with its own browser
+session and Origin checks. Each pairing has a distinct opaque principal. A
+caller cannot name a principal. An internal capability does not authorize the
+public API; a browser cookie does not authorize the internal bridge.
+
+## Public routes
+
+All responses are JSON with `Cache-Control: no-store`. POST requires
+`Content-Type: application/json`, a single valid `Content-Length`, and at most
+8192 bytes. Chunked bodies are rejected at headers. Objects reject unknown or
+duplicate fields, trailing commas/data and malformed text. Integers are decimal
+digits without exponent/fraction and must be exactly representable by Lua.
+Strings support UTF-8 and Unicode escapes, including surrogate pairs; NUL,
+controls and malformed UTF-8 are rejected.
+
+| Route | Contract |
+| --- | --- |
+| GET `/api/local-playback/capabilities` | API version, boot ID, readiness, MP3/FLAC formats, controls, lease and command limit. `bridge: "on_demand"` means readiness does not claim a live decoder probe. |
+| POST `/api/local-playback/sessions` | 202 with server-owned identity, revision and accepted state. An exact retained retry returns its original session's current state. |
+| GET `/api/local-playback/sessions/<id>` | Confirmed status for the owning principal. |
+| POST `/api/local-playback/sessions/<id>/commands` | Idempotent pause, play (resume), stop. Acceptance is not decoder confirmation. |
+| POST `/api/local-playback/sessions/<id>/heartbeat` | Renew a nonterminal session's 30-second lease. Send every five seconds. |
+
+Create:
+
+```json
+{
+  "api_version": 1,
+  "request_id": "unique-per-invocation",
+  "audio_url": "http://192.168.1.12:12345/s/random/audio.mp3",
+  "format": "mp3",
+  "track": {
+    "title": "Title", "artist": "Artist", "album": "Album",
+    "duration_ms": 180000,
+    "artwork_url": "http://192.168.1.12:12345/s/random/cover.jpg"
+  }
+}
+```
+
+Title is required; artist/album default to empty. Duration and cover are
+optional; omit unknown duration. Tags are at most 255 UTF-8 bytes, URLs 383 bytes.
+Canonical literal IPv4 HTTP URLs must match the actual TCP peer (forwarded
+headers are ignored), with the same effective audio/cover port/origin. They
+require a path and reject loopback, unspecified, multicast/reserved high IPs,
+userinfo, fragments, ambiguous IPv4 spelling, whitespace and backslashes.
+Radio rejects redirects. Base never fetches the laptop URL itself.
+
+Status includes `api_version`, `boot_id`, `session_id`, `generation`, `revision`,
+`state`, `position_ms`, `terminal_reason` (empty if nonterminal). States are
+accepted, buffering, playing, paused, completed, stopped, failed, preempted,
+expired. Radio is authoritative; a tiny file can complete between polls without
+a visible playing sample. Terminal states never resume. Unchanged status samples
+do not increment revision.
+
+Command body (session ID comes from the path):
+
+```json
+{
+  "boot_id": "server-boot-id", "generation": 1,
+  "command_id": "unique-command-id", "action": "pause"
+}
+```
+
+Heartbeat takes only `boot_id` and `generation`. IDs are 1..64 ASCII
+alphanumeric/dot/underscore/hyphen bytes. Reusing an ID with changed content is
+`id_conflict`. Create IDs are retained with bounded session history. Control IDs
+stay for the session: 127 distinct pause/resume IDs plus a reserved Stop ID.
+Capabilities advertise the limit; further new controls return `command_limit`.
+Accepted retries remain safe, and Stop remains available when ordinary queue
+capacity or the pause/resume ID budget is exhausted.
+
+Errors are `{"error":"code"}`: unauthorized (401 public / 403 internal),
+cross_origin/read_only (403), invalid_request/unsupported_format (400),
+stale_session/id_conflict/queue_full/command_limit (409), maintenance_busy (423),
+bridge_unavailable (503), request_too_large (413), content_length_required (411),
+content_type_required (415). Radio admission is asynchronous: wrong_source and
+alarm_active become failed status with that `terminal_reason` after a valid
+create. Read-only blocks public writes. Firmware permission or restore preempts
+pending/active playback and rejects new public writes; guarded internal Stops
+and events remain available for cleanup.
+
+## Bridge and lifecycle
+
+The server initializes the engine, ticks it on the existing event loop and
+frees it on startup failure. Process loss discards sessions; new random boot
+identity and cleared marker invalidate old tuples. Radio's independent lease
+protects a decoder whose native session owner disappeared.
+
+Base initializes/frees `LocalPlaybackBridge.lua` with its applet. The existing
+250 ms RemoteBridge timer ticks playback before the screen-marker early return.
+Playback has its own SocketHttp and scheduling marker; it acquires no screen
+lease, injects no input and captures no frames. The marker is
+`/tmp/standalonebase/local-playback-active`, a hint rather than authorization.
+Idle playback adds no HTTP traffic, flash write or maintenance-lock probing.
+
+Both internal routes require actual loopback plus `X-Remote-Capability`:
+
+- GET `/api/internal/local-playback/commands`: API version/boot ID and up to four
+  commands with full tuple, internal sequence, fixed action (start/pause/play/
+  stop/heartbeat), remaining lease_ms and validated track fields for Start.
+  Fetch is non-destructive.
+- POST `/api/internal/local-playback/events`: boot_id, session_id, generation,
+  sequence, state, position_ms, optional terminal_reason. Sequence acknowledges
+  one exact queued command; zero is an unsolicited status sample.
+
+The bridge serializes requests/events, deduplicates side effects, guards late
+callbacks with tokens, closes timed-out sockets after five seconds and uses the
+firmware's required LTN12 POST body source. End-of-body `(nil,nil)` callbacks are
+ignored. Fetches are at most once per second with an immediate first fetch;
+progress, including retries, is at most once per second. The bridge subtracts
+fetch latency from remaining leases. It calls only Radio's three structured
+services documented in `SBStandalone/docs/LOCAL_FILE_PLAYBACK.md`.
+
+On a new boot it stops the old tuple before using the successor. A restarted
+Base bridge can re-observe an existing Radio owner without replaying Play. An
+old tuple's Stop cannot affect its successor; missing Stop services are retried
+rather than falsely acknowledged. Radio callbacks and native events from old
+generations cannot update the successor.
+
+There is one active session, at most eight terminal records retained up to five
+minutes (older entries may be displaced sooner), and at most 16 queued commands
+with expiry-Stop capacity reserved. Replacement discards old pending controls,
+retains its guarded Stop and queues the new Start. A queued Stop can still be
+acknowledged after its terminal record is evicted. Startup is limited to 20
+seconds independently of heartbeats. Playing/paused sessions expire after 30
+seconds without renewal. The marker stays through any Stop awaiting terminal
+acknowledgement. Catalog refresh behavior is unchanged.
+
+## Validation
+
+See `tests/local_playback/README.md`. Host tests use decoder/network fixtures;
+they do not establish hardware codec/audio support or deployment equality.
+Milestone 4 must package source commits, back up, install and verify file and
+running executable hashes through the coordinated workflow.

@@ -1,6 +1,16 @@
 add_executable(test_protocol protocol/test_protocol.c ../native/sbbase/src/protocol.c)
 target_include_directories(test_protocol PRIVATE ../native/sbbase/include)
 add_test(NAME protocol COMMAND test_protocol)
+if(TARGET local_playback)
+  add_executable(test_local_playback local_playback/test_sessions.c
+    ../native/sbwebserver/third_party/mongoose.c)
+  target_include_directories(test_local_playback PRIVATE ../native/sbwebserver/third_party)
+  target_compile_definitions(test_local_playback PRIVATE _GNU_SOURCE
+    MG_ENABLE_EPOLL=0 MG_ENABLE_POLL=1)
+  target_compile_options(test_local_playback PRIVATE -UNDEBUG)
+  target_link_libraries(test_local_playback PRIVATE local_playback)
+  add_test(NAME local_playback_sessions COMMAND test_local_playback)
+endif()
 add_executable(test_nowplaying nowplaying/test_nowplaying.c ../native/sbbase/src/nowplaying.c)
 target_include_directories(test_nowplaying PRIVATE ../native/sbbase/include)
 add_test(NAME nowplaying_unit COMMAND test_nowplaying)
@@ -49,6 +59,8 @@ add_test(NAME extended_storage COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/storage/te
   ${CMAKE_SOURCE_DIR}/artifacts/ubi/sbdata-empty.ubifs)
 find_program(LUA_EXECUTABLE NAMES lua lua5.1)
 if(LUA_EXECUTABLE)
+  add_test(NAME local_playback_bridge_lua COMMAND ${LUA_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_bridge.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME touch_bridge_lua COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/remote/test_touch_bridge.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME platform_identity COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_platform.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME alarm_playback_lua COMMAND ${LUA_EXECUTABLE}
@@ -104,6 +116,13 @@ if(NOT WIN32)
       ${CMAKE_CURRENT_SOURCE_DIR}/nowplaying/test_metadata.py)
   endif()
   if(Python3_Interpreter_FOUND)
+    add_test(NAME local_playback_http COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_http.py $<TARGET_FILE:sbwebserver>
+      ${CMAKE_SOURCE_DIR}/native/sbwebserver/web)
+    set_tests_properties(local_playback_http PROPERTIES RUN_SERIAL TRUE TIMEOUT 100
+      ENVIRONMENT "SB_CATALOG_SYNC_DISABLED=1")
+    add_test(NAME local_playback_package COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_package.py)
     add_test(NAME storage_firmware_recovery COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/storage/test_firmware_recovery.py
       ${CMAKE_SOURCE_DIR}/scripts/storage-setup.sh
@@ -129,7 +148,11 @@ if(NOT WIN32)
     target_compile_definitions(sbwebserver_catalog_test PRIVATE _GNU_SOURCE SB_CATALOG_TESTING SB_FIRMWARE_TESTING SB_IMAGE_TESTING
       MG_ENABLE_EPOLL=0 MG_ENABLE_POLL=1 MG_ENABLE_DIRLIST=0 MG_ENABLE_SSI=0)
     find_package(ZLIB REQUIRED)
-    target_link_libraries(sbwebserver_catalog_test PRIVATE Threads::Threads ZLIB::ZLIB)
+    target_link_libraries(sbwebserver_catalog_test PRIVATE local_playback Threads::Threads ZLIB::ZLIB)
+    add_test(NAME local_playback_maintenance COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_maintenance.py $<TARGET_FILE:sbwebserver_catalog_test>
+      ${CMAKE_SOURCE_DIR}/native/sbwebserver/web)
+    set_tests_properties(local_playback_maintenance PROPERTIES RUN_SERIAL TRUE TIMEOUT 20)
     add_executable(test_firmware_image firmware/image_check.c
       ../native/sbwebserver/src/firmware_image.c ../native/sbwebserver/third_party/mongoose.c)
     target_include_directories(test_firmware_image PRIVATE

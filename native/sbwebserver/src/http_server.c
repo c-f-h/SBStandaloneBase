@@ -22,6 +22,7 @@
 #include "image_render.h"
 #include "firmware.h"
 #include "backup.h"
+#include "local_playback_http.h"
 #include <stdio.h>
 #include "../../common/service_log_compat.h"
 #include <stdlib.h>
@@ -539,6 +540,7 @@ normal(Server *s, struct mg_connection *c, struct mg_http_message *m)
 	Settings x;
 	int protected_route;
 	settings_load(&x);
+	if (local_playback_http_handle(c, m, x.readonly)) return;
 	if ((m->uri.len >= 23 &&
 	     !memcmp(m->uri.buf, "/api/internal/firmware/", 23)) ||
 	    (m->uri.len >= 10 && !memcmp(m->uri.buf, "/firmware/", 10))) {
@@ -736,6 +738,7 @@ static void fn(struct mg_connection *c, int ev, void *data)
 	Upload *u = up(s, c->id, 0);
 	if (ev == MG_EV_HTTP_HDRS) {
 		struct mg_http_message *m = data;
+		if (local_playback_http_headers(c, m)) return;
 		if (backup_headers(c, m)) return;
 		if (image_render_headers(c, m))
 			return;
@@ -788,6 +791,9 @@ int http_server_run(int port, const char *root)
 	s.root = root;
 	auth_init();
 	remote_init(d);
+	if (!local_playback_http_init()) {
+		remote_free(); auth_free(); return 1;
+	}
 	firmware_init(port);
 	snprintf(url, sizeof url, "http://0.0.0.0:%d", port);
 	struct mg_mgr mgr;
@@ -795,6 +801,7 @@ int http_server_run(int port, const char *root)
 	if (!mg_http_listen(&mgr, url, fn, &s)) {
 		SB_DIAG( "Cannot listen on %s\n", url);
 		remote_free();
+		local_playback_http_free();
 		auth_free();
 		return 1;
 	}
@@ -803,6 +810,7 @@ int http_server_run(int port, const char *root)
 		image_render_tick(&mgr);
 		catalog_sync_tick(&mgr);
 		remote_tick();
+		local_playback_http_tick();
 		firmware_tick();
 	}
 }

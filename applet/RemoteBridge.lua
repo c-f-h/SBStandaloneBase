@@ -142,6 +142,7 @@ function firmware(self,command,payload,callback)
     if not ok then callback(nil,"Internal firmware request failed") end
 end
 function tick(self)
+    if self.localPlayback then self.localPlayback:tick() end
     local active=io.open(ACTIVE,"r")
     if not active then return end
     active:close()
@@ -154,6 +155,7 @@ function tick(self)
     if not ok then self.busy=false end
 end
 function stop(self)
+    if self.localPlayback then self.localPlayback:stop(); self.localPlayback=nil end
     if self.timer then self.timer:stop(); self.timer=nil end
     for _, http in pairs(self.firmwareHttp or {}) do
         pcall(function() http:close("Standalone Base stopped") end)

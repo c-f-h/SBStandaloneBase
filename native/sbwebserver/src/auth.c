@@ -198,7 +198,7 @@ static int cookie_token(struct mg_http_message *m, unsigned char out[32])
  * @param expires Object referenced by expires.
  * @return Zero on success; otherwise a nonzero status or error code.
  */
-int auth_session_ok(struct mg_http_message *m, time_t *expires)
+uint64_t auth_session_principal(struct mg_http_message *m, time_t *expires)
 {
 	unsigned char raw[32], hash[32];
 	time_t now = time(NULL);
@@ -212,11 +212,16 @@ int auth_session_ok(struct mg_http_message *m, time_t *expires)
 				*expires = A.sessions[i].expires;
 			memset(raw, 0, sizeof raw);
 			memset(hash, 0, sizeof hash);
-			return 1;
+			return A.sessions[i].serial;
 		}
 	memset(raw, 0, sizeof raw);
 	memset(hash, 0, sizeof hash);
 	return 0;
+}
+
+int auth_session_ok(struct mg_http_message *m, time_t *expires)
+{
+	return auth_session_principal(m, expires) != 0;
 }
 
 /**

@@ -58,7 +58,7 @@ TARGETS = ("/usr/share/jive/applets/StandaloneBase",)
 APPLET_FILES = {
     "StandaloneBaseApplet.lua", "StandaloneBaseMeta.lua", "Platform.lua",
     "StorageManager.lua", "ExtendedStorageState.lua", "TimeSync.lua", "TimeResolver.lua",
-    "RemoteBridge.lua", "ServerMigration.lua", "NetworkAddress.lua", "ImageRender.lua",
+    "RemoteBridge.lua", "LocalPlaybackBridge.lua", "ServerMigration.lua", "NetworkAddress.lua", "ImageRender.lua",
     "ArtworkUrlNormalizer.lua", "Artwork.lua", "InstallerCompat.lua", "HttpTrace.lua",
     "FirmwareUpdates.lua", "AlarmPlayback.lua", "InstallerTransaction.lua", "strings.txt", "build-target",
 }
