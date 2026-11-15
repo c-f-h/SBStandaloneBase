@@ -3,7 +3,12 @@ set -eu
 platform=$1
 out=$2
 readelf=${3:-readelf}
-for binary in sbbase sbwebserver sbproxy sb-storage-helper sb-storage-updater svgpngrenderer; do
+if [ "$#" -ge 3 ]; then shift 3; else shift "$#"; fi
+# Optional explicit subset supports targeted builds without unrelated artifacts.
+if [ "$#" = 0 ]; then
+  set -- sbbase sbwebserver sbproxy sb-storage-helper sb-storage-updater svgpngrenderer
+fi
+for binary in "$@"; do
   f="$out/$binary"
   test -x "$f"
   "$readelf" -h "$f" | grep -q 'Machine:.*ARM'

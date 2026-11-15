@@ -149,3 +149,13 @@ See `tests/local_playback/README.md`. Host tests use decoder/network fixtures;
 they do not establish hardware codec/audio support or deployment equality.
 Milestone 4 must package source commits, back up, install and verify file and
 running executable hashes through the coordinated workflow.
+
+
+For a coordinated hardware candidate, `sh scripts/build-arm.sh fab4 sbwebserver`
+builds and verifies only the changed webserver. It needs the ARM compiler and
+static zlib, without rebuilding proxy TLS or unrelated helpers. The full build
+remains the default. The targeted manifest is appended by the package builder;
+a subsequent full build clears it. Before packaging, compare the five retained
+native files against the verified deployment package by SHA-256, and record
+both Base/Radio source commits and every changed package entry. A targeted build
+alone does not establish that the retained payloads match the device.

@@ -77,6 +77,12 @@ cp "$root/config/catalog.example.json" "$stage/catalog.json"
 cp "$root/native/sbproxy/cacert.pem" "$stage/cacert.pem"
 chmod 0755 "$stage/sbbase" "$stage/sbwebserver" "$stage/sbproxy" "$stage/sb-storage-helper" "$stage/sb-storage-updater" "$stage/storage-setup.sh" "$stage/storage-boot.sh" "$stage/patch-squeezeplay-artwork.sh"
 cp "$root/build-arm/$platform/build-manifest.txt" "$stage/"
+# A targeted webserver build retains the other native payloads. Carry its
+# provenance as well rather than presenting the old full build as current.
+if [ -f "$root/build-arm/$platform/sbwebserver-build-manifest.txt" ]; then
+  printf '\nTargeted webserver build (other payloads retained):\n' >> "$stage/build-manifest.txt"
+  cat "$root/build-arm/$platform/sbwebserver-build-manifest.txt" >> "$stage/build-manifest.txt"
+fi
 printf '%s\n' "$platform" > "$stage/build-target"
 rm -f "$zipfile"
 python3 - "$stage" "$zipfile" <<'PYZIP'
