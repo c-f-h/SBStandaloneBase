@@ -169,12 +169,13 @@ int local_playback_http_init(void)
     return playback != NULL;
 }
 void local_playback_http_free(void) { local_playback_free(playback); playback = NULL; }
-void local_playback_http_tick(void)
+static void tick_at(uint64_t now)
 {
     if (local_playback_active(playback) && (backup_busy() || firmware_remote_locked()))
-        local_playback_maintenance(playback, mg_millis());
-    else local_playback_tick(playback, mg_millis());
+        local_playback_maintenance(playback, now);
+    else local_playback_tick(playback, now);
 }
+void local_playback_http_tick(void) { tick_at(mg_millis()); }
 
 int local_playback_http_headers(struct mg_connection *c, struct mg_http_message *m)
 {
@@ -270,7 +271,7 @@ int local_playback_http_handle(struct mg_connection *c, struct mg_http_message *
         if (!principal) { error(c, 401, "unauthorized"); return 1; }
     }
     if (!playback) { error(c, 503, "bridge_unavailable"); return 1; }
-    local_playback_http_tick();
+    tick_at(now);
     if (m->body.len > BODY_MAX) { error(c, 413, "request_too_large"); return 1; }
     write = eq(m->method, "POST");
     if (write) {

@@ -29,6 +29,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_include_directories(test_artwork_settings PRIVATE ../native/sbwebserver/src)
   add_test(NAME artwork_settings_defaults COMMAND test_artwork_settings)
   find_package(Threads REQUIRED)
+  add_executable(test_local_playback_http_clock local_playback/test_http_clock.c
+    ../native/sbwebserver/third_party/mongoose.c)
+  target_include_directories(test_local_playback_http_clock PRIVATE
+    ../native/sbwebserver/src ../native/sbwebserver/third_party)
+  target_compile_definitions(test_local_playback_http_clock PRIVATE _GNU_SOURCE
+    MG_ENABLE_EPOLL=0 MG_ENABLE_POLL=1)
+  target_compile_options(test_local_playback_http_clock PRIVATE -UNDEBUG)
+  target_link_libraries(test_local_playback_http_clock PRIVATE local_playback
+    Threads::Threads "-Wl,--wrap=mg_millis")
+  add_test(NAME local_playback_http_clock COMMAND test_local_playback_http_clock)
   add_executable(test_http_trace images/test_http_trace.c)
   target_link_libraries(test_http_trace PRIVATE Threads::Threads)
   add_test(NAME http_trace_native COMMAND test_http_trace)
@@ -61,6 +71,11 @@ find_program(LUA_EXECUTABLE NAMES lua lua5.1)
 if(LUA_EXECUTABLE)
   add_test(NAME local_playback_bridge_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_bridge.lua ${CMAKE_SOURCE_DIR})
+  if(EXISTS "${CMAKE_SOURCE_DIR}/../SBStandalone/applet/StandaloneRadio/LocalFilePlayback.lua")
+    add_test(NAME local_playback_radio_contract COMMAND ${LUA_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/local_playback/test_bridge.lua ${CMAKE_SOURCE_DIR}
+      ${CMAKE_SOURCE_DIR}/../SBStandalone/applet/StandaloneRadio/LocalFilePlayback.lua)
+  endif()
   add_test(NAME touch_bridge_lua COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/remote/test_touch_bridge.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME platform_identity COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_platform.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME alarm_playback_lua COMMAND ${LUA_EXECUTABLE}

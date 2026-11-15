@@ -53,12 +53,19 @@ function M:_request(method,path,payload,callback)
     local body=payload and json.encode(payload) or nil
     local sent,delivered=false,false
     self.busy=true; self.requestAt=self.now()
-    local request=RequestHttp(function(data,err)
+    local request=RequestHttp(function(data,err,responseRequest)
         if self.stopped or token~=self.token or delivered or (not data and not err) then return end
         delivered=true; self.busy=false
         local ok,decoded=false,nil
         if not err and type(data)=="string" and #data<=48000 then ok,decoded=pcall(json.decode,data) end
-        callback(ok and type(decoded)=="table" and decoded or nil)
+        -- Stock RequestHttp discards non-200 bodies and calls (nil,error,self).
+        -- Read its status instead of depending on JSON reaching the sink.
+        local status
+        if responseRequest and type(responseRequest.t_getResponseStatus)=="function" then
+            local valid,code=pcall(responseRequest.t_getResponseStatus,responseRequest)
+            if valid then status=code end
+        end
+        callback(ok and type(decoded)=="table" and decoded or nil,status)
     end,method,path,{headers={Connection="close",["X-Remote-Capability"]=capability,
         ["Content-Type"]="application/json",["Content-Length"]=tostring(body and #body or 0)},
         t_bodySource=function() if body and not sent then sent=true; return body end end})
@@ -87,6 +94,17 @@ function M:_event(value,command)
     return event
 end
 
+function M:_control(request)
+    local value=self:_service("controlStandaloneFile",request)
+    if not value.success and value.error=="stale_session" then
+        -- Radio rejects controls on a terminal owner. Preserve that owner's
+        -- actual completion/stop/preemption cause rather than invent failure.
+        local status=self:_service("getStandaloneFileStatus",identity(request))
+        if status.success and same(status,request) and terminal[status.state] then return status end
+    end
+    return value
+end
+
 function M:_execute(command)
     local request=identity(command)
     local action=command.action
@@ -109,11 +127,11 @@ function M:_execute(command)
         else
             request.action=action
             if action=="heartbeat" then request.lease_ms=lease end
-            value=self:_service("controlStandaloneFile",request)
+            value=self:_control(request)
         end
     else
         request.action="stop"
-        value=self:_service("controlStandaloneFile",request)
+        value=self:_control(request)
         -- An owner-guarded Stop for an evicted/preempted tuple is already done.
         if not value.success and value.error=="stale_session" then
             value=identity(command); value.success=true; value.state="stopped"; value.position_ms=0
@@ -140,6 +158,7 @@ function M:_fetch()
             retained[command.sequence]=self.seen[command.sequence]
         end
         self.boot=response.boot_id; self.seen=retained
+        self.resync=false
         self.batch=response.commands; self.index=1; self.fetchedAt=started
         -- A restarted Base bridge may find an already-running Radio session
         -- whose Play was acknowledged before the restart. Recover observation
@@ -161,7 +180,7 @@ function M:tick()
         if http then pcall(function() http:close("Local playback timeout") end) end
     end
     if not self.marker() then
-        self.pending=nil; self.batch=nil; self.active=nil; self.seen={}; self.lastFetch=nil
+        self.pending=nil; self.batch=nil; self.active=nil; self.seen={}; self.lastFetch=nil; self.resync=false
         return
     end
     if self.pending then
@@ -170,9 +189,18 @@ function M:tick()
             if self.lastProgressPost and elapsed(now,self.lastProgressPost)<1000 then return end
             self.lastProgressPost=now
         end
-        self:_request("POST","/api/internal/local-playback/events",pending,function(response)
-            if response and (response.ok or response.error=="stale_session") then self.pending=nil end
+        self:_request("POST","/api/internal/local-playback/events",pending,function(response,status)
+            if status==409 or (response and response.error=="stale_session") then
+                -- The ack may have succeeded before its response was lost, or
+                -- this batch may have been cancelled/replaced. Fetch canonical
+                -- commands before executing any more cached batch entries.
+                self.pending=nil; self.batch=nil; self.resync=true
+            elseif response and response.ok then self.pending=nil end
         end)
+        return
+    end
+    if self.resync then
+        if not self.lastFetch or elapsed(now,self.lastFetch)>=1000 then self:_fetch() end
         return
     end
     local command=self.batch and self.batch[self.index]
@@ -191,8 +219,15 @@ function M:tick()
         return
     end
     self.batch=nil
-    if not self.lastFetch or elapsed(now,self.lastFetch)>=1000 then self:_fetch(); return end
-    if self.active and (not self.lastStatus or elapsed(now,self.lastStatus)>=1000) then
+    local fetchDue=not self.lastFetch or elapsed(now,self.lastFetch)>=1000
+    local statusDue=self.active and (not self.lastStatus or elapsed(now,self.lastStatus)>=1000)
+    -- Alternate when both kinds of work are due. Giving either unconditional
+    -- priority can starve the other when a successful request takes >=1 second.
+    if fetchDue and (not statusDue or not self.statusTurn) then
+        self.statusTurn=true; self:_fetch(); return
+    end
+    if statusDue then
+        self.statusTurn=false
         self.lastStatus=now
         local value=self:_service("getStandaloneFileStatus",identity(self.active))
         if value.success then self.pending=self:_event(value,self.active) end

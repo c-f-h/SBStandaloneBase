@@ -93,6 +93,8 @@ The server initializes the engine, ticks it on the existing event loop and
 frees it on startup failure. Process loss discards sessions; new random boot
 identity and cleared marker invalidate old tuples. Radio's independent lease
 protects a decoder whose native session owner disappeared.
+Each HTTP transaction uses one monotonic clock sample for its maintenance/expiry
+tick and all subsequent engine operations, preserving newly terminal records.
 
 Base initializes/frees `LocalPlaybackBridge.lua` with its applet. The existing
 250 ms RemoteBridge timer ticks playback before the screen-marker early return.
@@ -118,6 +120,13 @@ ignored. Fetches are at most once per second with an immediate first fetch;
 progress, including retries, is at most once per second. The bridge subtracts
 fetch latency from remaining leases. It calls only Radio's three structured
 services documented in `SBStandalone/docs/LOCAL_FILE_PLAYBACK.md`.
+When both command fetch and status observation are due, they alternate so slow
+successful requests cannot starve either kind of work. Stock RequestHttp drops
+non-200 bodies; the bridge reads the third-argument request's HTTP status. An
+event acknowledgement returning 409 discards the cached batch and fetches the
+canonical queue before executing more commands, without replaying side effects.
+If Radio rejects a heartbeat/pause/resume for a terminal owner, the bridge
+retrieves that exact tuple's status and preserves its actual terminal cause.
 
 On a new boot it stops the old tuple before using the successor. A restarted
 Base bridge can re-observe an existing Radio owner without replaying Play. An
