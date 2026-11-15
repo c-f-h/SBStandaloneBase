@@ -202,3 +202,12 @@ upstream 32-bit ARM SqueezePlay Lua build, not standard host Lua alone. Base's
 `scripts/test-stock-lua.sh /path/to/ARM/lua [Radio-repository]` runs the real
 bridge and Radio adapter suites under QEMU. Source provenance and before/after
 evidence are retained in the workspace milestone 4 stock-runtime manifest.
+
+
+Hardware cover routing: local-file PNG/JPEG artwork from a literal RFC1918
+HTTP origin must preserve its exact URL and high port through ImageRender and
+Radio UrlTransport. The public converter only accepts ordinary public origins;
+wrapping the laptop cover there returns 400. Jive can fetch/decode the bounded
+laptop-prepared raster directly. Public domains, including private-IP-looking
+hostname prefixes, still use the converter. Image-helper regressions exercise
+this actual cross-applet route under both host and ARM stock Lua.

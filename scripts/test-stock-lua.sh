@@ -7,3 +7,4 @@ radio=${2:-$root/../SBStandalone}
 runner=${QEMU_ARM:-qemu-arm}
 "$runner" -cpu arm1136 "$interpreter" "$root/tests/local_playback/test_bridge.lua" "$root" "$radio/applet/StandaloneRadio/LocalFilePlayback.lua"
 "$runner" -cpu arm1136 "$interpreter" "$root/tests/local_playback/test_stock_radio.lua" "$radio"
+"$runner" -cpu arm1136 "$interpreter" "$root/tests/images/test_image_helper.lua" "$root" "$radio/applet/StandaloneRadio"

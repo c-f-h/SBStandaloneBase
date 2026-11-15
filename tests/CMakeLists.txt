@@ -91,8 +91,12 @@ if(LUA_EXECUTABLE)
     ${CMAKE_SOURCE_DIR})
   add_test(NAME artwork_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/images/test_artwork.lua ${CMAKE_SOURCE_DIR})
+  set(SB_RADIO_TRANSPORT_FIXTURE "")
+  if(EXISTS "${CMAKE_SOURCE_DIR}/../SBStandalone/applet/StandaloneRadio/UrlTransport.lua")
+    set(SB_RADIO_TRANSPORT_FIXTURE "${CMAKE_SOURCE_DIR}/../SBStandalone/applet/StandaloneRadio")
+  endif()
   add_test(NAME image_helper_lua COMMAND ${LUA_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/images/test_image_helper.lua ${CMAKE_SOURCE_DIR})
+    ${CMAKE_CURRENT_SOURCE_DIR}/images/test_image_helper.lua ${CMAKE_SOURCE_DIR} ${SB_RADIO_TRANSPORT_FIXTURE})
   add_test(NAME installer_compat_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/images/test_installer_compat.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME installer_transaction_lua COMMAND ${LUA_EXECUTABLE}

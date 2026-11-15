@@ -22,6 +22,14 @@ end
 
 M.webPort = webPort
 
+local function privateIPv4(host)
+    if not host then return false end
+    local a,b,c,d=host:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    a,b,c,d=tonumber(a),tonumber(b),tonumber(c),tonumber(d)
+    if not a or not b or not c or not d or a>255 or b>255 or c>255 or d>255 then return false end
+    return a==10 or (a==172 and b>=16 and b<=31) or (a==192 and b==168)
+end
+
 function M.artworkUrl(url, width, height, mime)
     if type(url) ~= "string" then return url end
     -- Never wrap the local renderer or proxy again.
@@ -31,6 +39,11 @@ function M.artworkUrl(url, width, height, mime)
     -- artwork callers may force conversion of extensionless URLs; audio,
     -- playlists, directory JSON/XML and metadata requests must pass through.
     local path = url:lower():match("^[^?#]+") or ""
+    -- Local-file covers are already bounded PNG/JPEG prepared by the laptop.
+    -- Preserve their exact LAN origin/port; the public image converter must
+    -- continue rejecting private destinations and nonstandard service ports.
+    if url:match("^http://") and privateIPv4(host) and
+       (path:match("%.png$") or path:match("%.jpe?g$")) then return url end
     if not path:match("%.png$") and not path:match("%.jpe?g$") and
        not path:match("%.svg$") and mime ~= "image/svg+xml" and mime ~= "image/*" then return url end
     if not url:match("^https?://") or url:find("[%s%z]") or #url > 4095 then return nil end

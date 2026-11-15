@@ -13,12 +13,24 @@ assert(helper.artworkUrl("https://example.invalid/logo.svg?x=1"):find("/api/imag
 assert(helper.artworkUrl("https://example.invalid/logo.svg?x=1"):find("%3Fx%3D1", 1, true))
 assert(helper.artworkUrl(png, 64, 32, "image/svg+xml"):find("width=64&height=32", 1, true))
 assert(helper.artworkUrl("https://example.invalid/logo.svg", 513) == nil)
+local localCovers={
+    "http://10.0.0.146:62288/s/token/cover.png",
+    "http://172.16.2.3:49152/s/token/cover.jpg?version=a%2Fb",
+    "http://192.168.1.9:65535/s/token/cover.jpeg",
+}
+for _,url in ipairs(localCovers) do assert(helper.artworkUrl(url,320,320)==url,"LAN raster cover must stay direct") end
+for _,url in ipairs({"http://10.0.0.146.evil.test/cover.png","http://172.32.0.1/cover.jpg","http://192.169.1.9/cover.png"}) do
+    assert(helper.artworkUrl(url):find("/api/image/render?",1,true),"public hostname must retain converter")
+end
 if arg[2] then
     appletManager = {callService = function(self, service, ...)
         assert(service == "getStandaloneImageURL")
         return helper.artworkUrl(...)
     end}
     local transport = dofile(arg[2] .. "/UrlTransport.lua")
+    for _,url in ipairs(localCovers) do
+        assert(transport.artworkUrl(url)==url,"Radio metadata must preserve the local cover URL")
+    end
     assert(transport.transportUrl(png):find("/api/image/render?", 1, true))
     local converted = transport.forRequest("https://example.invalid/logo.svg?size=small")
     assert(converted.host == "127.0.0.1" and converted.path:find("/api/image/render?", 1, true))
