@@ -66,6 +66,8 @@ function M:_request(method,path,payload,callback)
     local body=payload and json.encode(payload) or nil
     local sent,delivered=false,false
     self.busy=true; self.requestAt=self.now()
+    -- Stock SocketHttp emits Content-Length for POST from t_bodySource.
+    -- Supplying it again emits a second wire header, rejected by the API.
     local request=RequestHttp(function(data,err,responseRequest)
         if self.stopped or token~=self.token or delivered or (not data and not err) then return end
         delivered=true; self.busy=false
@@ -83,7 +85,7 @@ function M:_request(method,path,payload,callback)
         end
         callback(ok and type(decoded)=="table" and decoded or nil,status)
     end,method,path,{headers={Connection="close",["X-Remote-Capability"]=capability,
-        ["Content-Type"]="application/json",["Content-Length"]=tostring(body and #body or 0)},
+        ["Content-Type"]="application/json"},
         t_bodySource=body and function() if not sent then sent=true; return body end end or nil})
     local ok=pcall(function() self.http:fetch(request) end)
     if not ok then self.busy=false; self:_diagnostic("request dispatch failed"); return false end

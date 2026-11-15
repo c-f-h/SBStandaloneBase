@@ -184,3 +184,11 @@ for upstream use and regression fixtures. `trusted_lan_peers` exercises the real
 auth implementation's source-address boundaries; `trusted_lan_http` checks the
 actual PIN-free server, browser/playback access, disabled PIN issuance and the
 remaining internal/Origin/read-only guards. Existing paired-mode tests still run.
+
+
+The hardware stock SocketHttp emits POST Content-Length automatically from
+`t_bodySource`, then writes explicit request headers in a second loop. The
+bridge must not supply Content-Length itself: duplicate lengths are correctly
+rejected by the API's request-boundary guard. The Lua wire-contract regression
+counts generated and explicit headers, covering the hardware startup-timeout
+failure without weakening the native duplicate-header rejection.

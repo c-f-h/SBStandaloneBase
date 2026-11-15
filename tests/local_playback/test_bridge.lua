@@ -78,7 +78,17 @@ local function event(b)
     b:tick(); local r=requests[#requests]
     assert(r.method=="POST" and r.path=="/api/internal/local-playback/events")
     local wire=r.options.t_bodySource(); assert(wire and r.options.t_bodySource()==nil)
-    assert(tonumber(r.options.headers["Content-Length"])==#wire)
+    -- Stock SocketHttp emits generated headers and request headers in two
+    -- separate loops. Its POST-generated length must be the only wire length.
+    local headers={{name="Content-Length",value=tostring(#wire)}}
+    for name,value in pairs(r.options.headers) do headers[#headers+1]={name=name,value=value} end
+    local lengths=0
+    for _,header in ipairs(headers) do
+        if header.name:lower()=="content-length" then
+            lengths=lengths+1; assert(tonumber(header.value)==#wire)
+        end
+    end
+    assert(lengths==1,"duplicate Content-Length would reject the bridge event")
     assert(#r.options.headers["X-Remote-Capability"]==64)
     return r,encoded[wire]
 end
