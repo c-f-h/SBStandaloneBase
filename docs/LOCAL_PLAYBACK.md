@@ -192,3 +192,13 @@ bridge must not supply Content-Length itself: duplicate lengths are correctly
 rejected by the API's request-boundary guard. The Lua wire-contract regression
 counts generated and explicit headers, covering the hardware startup-timeout
 failure without weakening the native duplicate-header rejection.
+
+
+Hardware numeric contract: the Touch reports `Lua 5.1.1T-int-lno`. Its INT32
+parser turns large integer literals (including 9007199254740991 and 4294967296)
+into -1. Use explicit floating literals `9007199254740991.0` and `4294967296.0`
+for generation bounds and tick-wrap arithmetic. This is reproduced under the
+upstream 32-bit ARM SqueezePlay Lua build, not standard host Lua alone. Base's
+`scripts/test-stock-lua.sh /path/to/ARM/lua [Radio-repository]` runs the real
+bridge and Radio adapter suites under QEMU. Source provenance and before/after
+evidence are retained in the workspace milestone 4 stock-runtime manifest.

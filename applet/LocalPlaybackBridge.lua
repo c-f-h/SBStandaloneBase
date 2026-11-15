@@ -18,7 +18,8 @@ local SETTINGS = "/mnt/storage/standalonebase/settings.conf"
 local terminal = {completed=true, stopped=true, failed=true, preempted=true, expired=true}
 local states = {accepted=true, buffering=true, playing=true, paused=true,
     completed=true, stopped=true, failed=true, preempted=true, expired=true}
-local function elapsed(now, since) return (now-since)%4294967296 end
+-- Force floating literals: stock SqueezePlay INT32 Lua wraps large integer literals.
+local function elapsed(now, since) return (now-since)%4294967296.0 end
 local function read(path)
     local f=io.open(path,"r"); if not f then return nil end
     local line=f:read("*l"); f:close(); return line
@@ -35,7 +36,7 @@ local function port()
     end
     f:close(); return 80
 end
-local function integer(n, min) return type(n)=="number" and n>=min and n<=9007199254740991 and n==math.floor(n) end
+local function integer(n, min) return type(n)=="number" and n>=min and n<=9007199254740991.0 and n==math.floor(n) end
 local function id(s) return type(s)=="string" and #s>0 and #s<=64 and not s:find("[^%w_.%-]") end
 local function tuple(s) return type(s)=="table" and id(s.boot_id) and id(s.session_id) and integer(s.generation,1) end
 local function identity(s) return {boot_id=s.boot_id,session_id=s.session_id,generation=s.generation} end

@@ -182,7 +182,7 @@ response(retry,{ok=true}); before=#requests; b:tick(); assert(#requests==before)
 -- one-second fetch rate. Capability absence produces no HTTP request.
 b=new(); active=true; fetch(b,{command(1,"start",1,"other")}); b:tick(); assert(#calls==0)
 b=new(); active=true; b.capability=function() return nil end; b:tick(); assert(#requests==0)
-b=new(); active=true; now=4294967200; fetch(b,{})
+b=new(); active=true; now=4294967200.0; fetch(b,{})
 now=100; b:tick(); assert(#requests==1)
 now=1000; b:tick(); assert(#requests==2)
 
