@@ -11,11 +11,13 @@
 #define LP_EXACT_MAX UINT64_C(9007199254740991)
 #define LP_LEASE_MS UINT64_C(30000)
 #define LP_STARTUP_MS UINT64_C(20000)
+#define LP_SEEK_MS UINT64_C(18000)
 #define LP_RETENTION_MS UINT64_C(300000)
 
 typedef struct {
     char id[LP_ID_SIZE];
     LPAction action;
+    uint64_t target_ms;
 } CommandID;
 
 typedef struct {
@@ -25,6 +27,7 @@ typedef struct {
     LPStatus status;
     CommandID ids[LP_COMMAND_IDS_MAX];
     size_t id_count;
+    uint64_t seek_sequence, seek_queued_at;
 } Session;
 
 struct LocalPlayback {
@@ -119,7 +122,8 @@ static LPResult validate(const char *peer, const LPRequest *r)
         !bounded(r->artwork_url, sizeof r->artwork_url) ||
         (r->artwork_url[0] && (!url(r->artwork_url, ip, &art_port) || art_port != port)) ||
         !text(r->title, 1) || !text(r->artist, 0) || !text(r->album, 0) ||
-        r->duration_ms > LP_EXACT_MAX) return LP_INVALID;
+        r->duration_ms > LP_EXACT_MAX ||
+        (r->seekable && (!r->duration_ms || r->duration_ms > INT32_MAX || strchr(r->audio_url, '?')))) return LP_INVALID;
     return LP_OK;
 }
 
@@ -136,7 +140,7 @@ static int same_request(const LPRequest *a, const LPRequest *b)
     return !strcmp(a->audio_url, b->audio_url) && !strcmp(a->format, b->format) &&
         !strcmp(a->title, b->title) && !strcmp(a->artist, b->artist) &&
         !strcmp(a->album, b->album) && !strcmp(a->artwork_url, b->artwork_url) &&
-        a->duration_ms == b->duration_ms;
+        a->duration_ms == b->duration_ms && a->seekable == b->seekable;
 }
 
 static void purge(LocalPlayback *p, uint64_t now)
@@ -198,6 +202,7 @@ static void enqueue(LocalPlayback *p, const Session *s, LPAction action)
 static void finish(Session *s, LPState state, const char *reason, uint64_t now)
 {
     s->status.state = state;
+    if (s->status.seek_state == LP_SEEK_PENDING) s->status.seek_state = LP_SEEK_FAILED;
     s->status.revision++;
     snprintf(s->status.terminal_reason, sizeof s->status.terminal_reason, "%s", reason);
     s->terminal_at = now;
@@ -248,8 +253,8 @@ const char *local_playback_state_name(LPState state)
 }
 const char *local_playback_result_name(LPResult result)
 {
-    static const char *names[] = {"ok", "invalid_request", "unsupported_format", "stale_session", "id_conflict", "queue_full", "command_limit", "bridge_unavailable"};
-    return result >= LP_OK && result <= LP_NOT_READY ? names[result] : "invalid_request";
+    static const char *names[] = {"ok", "invalid_request", "unsupported_format", "stale_session", "id_conflict", "queue_full", "command_limit", "bridge_unavailable", "seek_unavailable", "seek_in_progress"};
+    return result >= LP_OK && result <= LP_SEEK_IN_PROGRESS ? names[result] : "invalid_request";
 }
 
 void local_playback_tick(LocalPlayback *p, uint64_t now)
@@ -262,6 +267,8 @@ void local_playback_tick(LocalPlayback *p, uint64_t now)
         if (!s->started && now - s->accepted_at >= LP_STARTUP_MS)
             terminate(p, LP_FAILED, s->bridge_seen ? "startup_timeout" : "bridge_unavailable", now);
         else if (now - s->renewed_at >= LP_LEASE_MS) terminate(p, LP_EXPIRED, "expired", now);
+        else if (s->status.seek_state == LP_SEEK_PENDING && now - s->seek_queued_at >= LP_SEEK_MS)
+            terminate(p, LP_FAILED, "seek_timeout", now);
     }
     marker(p);
 }
@@ -365,24 +372,30 @@ LPResult local_playback_lookup(LocalPlayback *p, uint64_t principal,
     return LP_STALE_SESSION;
 }
 
-LPResult local_playback_control(LocalPlayback *p, uint64_t principal,
+static LPResult control(LocalPlayback *p, uint64_t principal,
     const LPIdentity *id, const char *command_id, LPAction action,
-    uint64_t now, LPStatus *out)
+    uint64_t target_ms, uint64_t now, LPStatus *out)
 {
     Session *s;
     if (!p) return LP_NOT_READY;
-    if (!principal || !identifier(command_id, LP_ID_SIZE) || action < LP_PAUSE || action > LP_STOP) return LP_INVALID;
+    if (!principal || !identifier(command_id, LP_ID_SIZE)) return LP_INVALID;
     local_playback_tick(p, now);
     s = find(p, principal, id);
     if (!s) return LP_STALE_SESSION;
     for (size_t i = 0; i < s->id_count; i++) {
         if (!strcmp(s->ids[i].id, command_id)) {
-            if (s->ids[i].action != action) return LP_CONFLICT;
+            if (s->ids[i].action != action || s->ids[i].target_ms != target_ms) return LP_CONFLICT;
             if (out) *out = s->status;
             return LP_OK;
         }
     }
     if (terminal(s->status.state)) return LP_STALE_SESSION;
+    if (action != LP_STOP && s->status.seek_state == LP_SEEK_PENDING) return LP_SEEK_IN_PROGRESS;
+    if (action == LP_SEEK) {
+        if (!s->request.seekable || (s->status.state != LP_PLAYING && s->status.state != LP_PAUSED))
+            return LP_SEEK_UNAVAILABLE;
+        if (target_ms >= s->request.duration_ms) return LP_INVALID;
+    }
     /* Reserve the last deduplication slot for Stop so hitting the bounded
      * command-ID budget cannot strand a paused session. */
     if (s->id_count == LP_COMMAND_IDS_MAX ||
@@ -391,13 +404,35 @@ LPResult local_playback_control(LocalPlayback *p, uint64_t principal,
     if (action == LP_STOP) drop_commands(p, id);
     else if (p->queued >= LP_QUEUE_MAX - 1) return LP_QUEUE_FULL;
     snprintf(s->ids[s->id_count].id, LP_ID_SIZE, "%s", command_id);
+    s->ids[s->id_count].target_ms = target_ms;
     s->ids[s->id_count++].action = action;
     enqueue(p, s, action);
+    if (action == LP_SEEK) {
+        p->queue[p->queued - 1].target_ms = target_ms;
+        s->seek_sequence = p->sequence;
+        s->seek_queued_at = now;
+        snprintf(s->status.seek_id, sizeof s->status.seek_id, "%s", command_id);
+        s->status.seek_state = LP_SEEK_PENDING;
+        s->status.revision++;
+    }
     /* Queuing Stop is not a decoder event. Keep the session nonterminal until
      * acknowledgement, and retain its marker even if its lease expires first. */
     if (out) *out = s->status;
     marker(p);
     return LP_OK;
+}
+
+LPResult local_playback_control(LocalPlayback *p, uint64_t principal, const LPIdentity *id,
+    const char *command_id, LPAction action, uint64_t now, LPStatus *out)
+{
+    if (action < LP_PAUSE || action > LP_STOP) return LP_INVALID;
+    return control(p, principal, id, command_id, action, 0, now, out);
+}
+
+LPResult local_playback_seek(LocalPlayback *p, uint64_t principal, const LPIdentity *id,
+    const char *command_id, uint64_t target_ms, uint64_t now, LPStatus *out)
+{
+    return control(p, principal, id, command_id, LP_SEEK, target_ms, now, out);
 }
 
 LPResult local_playback_heartbeat(LocalPlayback *p, uint64_t principal,
@@ -446,13 +481,16 @@ size_t local_playback_commands(LocalPlayback *p, uint64_t now, LPCommand *out, s
     return count;
 }
 
-LPResult local_playback_event(LocalPlayback *p, const LPIdentity *id,
-    uint64_t ack, LPState state, uint64_t position, const char *reason, uint64_t now)
+LPResult local_playback_event_with_seek(LocalPlayback *p, const LPIdentity *id,
+    uint64_t ack, LPState state, uint64_t position, const char *reason,
+    uint64_t seek_sequence, LPSeekState seek_state, uint64_t now)
 {
     Session *s;
     size_t acknowledged = LP_QUEUE_MAX;
     if (!p) return LP_NOT_READY;
     if (state < LP_ACCEPTED || state > LP_EXPIRED || position > LP_EXACT_MAX ||
+        seek_state < LP_SEEK_NONE || seek_state > LP_SEEK_FAILED ||
+        (!!seek_sequence != (seek_state != LP_SEEK_NONE)) ||
         (reason && *reason && !identifier(reason, 32)) ||
         (!terminal(state) && reason && *reason)) return LP_INVALID;
     local_playback_tick(p, now);
@@ -470,6 +508,14 @@ LPResult local_playback_event(LocalPlayback *p, const LPIdentity *id,
     if (s && !terminal(s->status.state)) {
         if (state == LP_ACCEPTED && s->status.state != LP_ACCEPTED) return LP_INVALID;
         if (state == LP_BUFFERING && s->started) return LP_INVALID;
+        if (s->status.seek_state == LP_SEEK_PENDING) {
+            if (seek_sequence == s->seek_sequence && seek_state >= LP_SEEK_APPLIED) {
+                s->status.seek_state = seek_state;
+                s->status.revision++;
+            } else if (terminal(state)) {
+                s->status.seek_state = LP_SEEK_FAILED;
+            }
+        }
         s->bridge_seen = 1;
         if (state == LP_PLAYING || state == LP_PAUSED) s->started = 1;
         if (s->status.state != state || s->status.position_ms != position || terminal(state)) {
@@ -492,4 +538,10 @@ LPResult local_playback_event(LocalPlayback *p, const LPIdentity *id,
     }
     marker(p);
     return LP_OK;
+}
+
+LPResult local_playback_event(LocalPlayback *p, const LPIdentity *id,
+    uint64_t ack, LPState state, uint64_t position, const char *reason, uint64_t now)
+{
+    return local_playback_event_with_seek(p, id, ack, state, position, reason, 0, LP_SEEK_NONE, now);
 }

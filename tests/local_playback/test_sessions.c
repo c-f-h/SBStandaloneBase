@@ -321,10 +321,44 @@ static void markers(void)
     local_playback_free(p);
 }
 
+static void seeking(void)
+{
+    LocalPlayback *p = local_playback_new(NULL);
+    LPRequest r = request("seek-track");
+    LPStatus s, out;
+    LPCommand batch[LP_QUEUE_MAX];
+    r.seekable = 1;
+    r.duration_ms = 30000;
+    assert(local_playback_create(p, 1, peer, &r, 0, &s) == LP_OK);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-1", 1000, 0, &out) == LP_SEEK_UNAVAILABLE);
+    assert(commands(p, 0, batch) == 1);
+    assert(local_playback_event(p, &s.identity, batch[0].sequence, LP_PLAYING, 5000, NULL, 1) == LP_OK);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-1", 30000, 2, &out) == LP_INVALID);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-1", 1000, 2, &out) == LP_OK);
+    assert(out.seek_state == LP_SEEK_PENDING && !strcmp(out.seek_id, "seek-1") && out.position_ms == 5000);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-1", 1000, 3, &out) == LP_OK);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-1", 0, 3, &out) == LP_CONFLICT);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-2", 0, 3, &out) == LP_SEEK_IN_PROGRESS);
+    assert(commands(p, 3, batch) == 1 && batch[0].action == LP_SEEK && batch[0].target_ms == 1000);
+    uint64_t seq = batch[0].sequence;
+    assert(local_playback_event_with_seek(p, &s.identity, seq, LP_PLAYING, 5000, NULL, seq, LP_SEEK_PENDING, 4) == LP_OK);
+    assert(commands(p, 4, batch) == 0);
+    assert(local_playback_event_with_seek(p, &s.identity, 0, LP_PLAYING, 900, NULL, seq, LP_SEEK_APPLIED, 5) == LP_OK);
+    assert(local_playback_status(p, 1, &s.identity, 6, &out) == LP_OK && out.position_ms == 900 && out.seek_state == LP_SEEK_APPLIED);
+    assert(local_playback_seek(p, 1, &s.identity, "seek-2", 0, 6, &out) == LP_OK);
+    assert(local_playback_event_with_seek(p, &s.identity, 0, LP_PLAYING, 900, NULL, seq, LP_SEEK_APPLIED, 7) == LP_OK);
+    assert(local_playback_status(p, 1, &s.identity, 7, &out) == LP_OK && out.seek_state == LP_SEEK_PENDING);
+    assert(local_playback_heartbeat(p, 1, &s.identity, 10000, &out) == LP_OK);
+    assert(local_playback_status(p, 1, &s.identity, 18006, &out) == LP_OK &&
+        out.state == LP_FAILED && out.seek_state == LP_SEEK_FAILED && !strcmp(out.terminal_reason, "seek_timeout"));
+    assert(commands(p, 18006, batch) == 1 && batch[0].action == LP_STOP);
+    local_playback_free(p);
+}
+
 int main(void)
 {
     admission(); validation(); lifecycle(); leases(); acknowledged_startup(); replacement_and_restart();
-    rejected_replacement_preserves_owner(); bounds(); markers();
+    rejected_replacement_preserves_owner(); bounds(); markers(); seeking();
     puts("local playback session engine: admission, validation, lifecycle, lease, replacement, restart, bounds and marker checks passed");
     return 0;
 }

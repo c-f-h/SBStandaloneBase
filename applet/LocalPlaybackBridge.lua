@@ -105,6 +105,11 @@ function M:_event(value,command)
     if value.success and same(value,command) and states[value.state] and integer(value.position_ms or 0,0) then
         event.state=value.state; event.position_ms=value.position_ms or 0
         if terminal[value.state] then event.terminal_reason=value.terminal_reason or value.state end
+        if integer(value.seek_sequence,1) and
+            (value.seek_state=="pending" or value.seek_state=="applied" or value.seek_state=="failed") then
+            event.seek_sequence=value.seek_sequence
+            event.seek_state=value.seek_state
+        end
     else
         event.state="failed"; event.position_ms=0
         local reason=value.error
@@ -146,7 +151,19 @@ function M:_execute(command)
         else
             request.action=action
             if action=="heartbeat" then request.lease_ms=lease end
+            if action=="seek" then
+                request.target_ms=command.target_ms
+                request.seek_sequence=command.sequence
+            end
             value=self:_control(request)
+            if action=="seek" and not value.success then
+                local status=self:_service("getStandaloneFileStatus",identity(command))
+                if status.success and same(status,command) then
+                    status.seek_sequence=command.sequence
+                    status.seek_state="failed"
+                    value=status
+                end
+            end
         end
     else
         request.action="stop"
@@ -172,7 +189,8 @@ function M:_fetch()
         local retained={}
         for _, command in ipairs(response.commands) do
             if not tuple(command) or command.boot_id~=response.boot_id or not integer(command.sequence,1) or
-                (command.action~="start" and command.action~="pause" and command.action~="play" and command.action~="stop" and command.action~="heartbeat") or
+                (command.action~="start" and command.action~="pause" and command.action~="play" and command.action~="stop" and command.action~="heartbeat" and command.action~="seek") or
+                (command.action=="seek" and (not integer(command.target_ms,0) or command.target_ms>2147483647)) or
                 not integer(command.lease_ms,0) or command.lease_ms>30000 then self:_diagnostic("command fields rejected: tuple="..tostring(tuple(command)).." boot="..tostring(command.boot_id==response.boot_id).." seq="..type(command.sequence)..":"..tostring(command.sequence).." gen="..type(command.generation)..":"..tostring(command.generation).." action="..type(command.action)..":"..tostring(command.action).." lease="..type(command.lease_ms)..":"..tostring(command.lease_ms).." sidlen="..tostring(type(command.session_id)=="string" and #command.session_id or -1)); return end
             retained[command.sequence]=self.seen[command.sequence]
         end
@@ -236,6 +254,11 @@ function M:tick()
             -- Refresh a repeated command's state; never replay its side effect.
             local value=self:_service("getStandaloneFileStatus",identity(command))
             self.pending=value.success and self:_event(value,command) or cached
+            if cached.seek_sequence==command.sequence and cached.seek_state=="failed" and
+                self.pending.seek_sequence~=command.sequence then
+                self.pending.seek_sequence=cached.seek_sequence
+                self.pending.seek_state=cached.seek_state
+            end
         else
             self.pending=self:_execute(command)
             if not self.pending then self.index=self.index-1; return end

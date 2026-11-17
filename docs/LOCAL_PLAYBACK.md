@@ -26,7 +26,7 @@ controls and malformed UTF-8 are rejected.
 | GET `/api/local-playback/capabilities` | API version, boot ID, readiness, MP3/FLAC formats, controls, lease and command limit. `bridge: "on_demand"` means readiness does not claim a live decoder probe. |
 | POST `/api/local-playback/sessions` | 202 with server-owned identity, revision and accepted state. An exact retained retry returns its original session's current state. |
 | GET `/api/local-playback/sessions/<id>` | Confirmed status for the owning principal. |
-| POST `/api/local-playback/sessions/<id>/commands` | Idempotent pause, play (resume), stop. Acceptance is not decoder confirmation. |
+| POST `/api/local-playback/sessions/<id>/commands` | Idempotent pause, play (resume), stop and seek. Acceptance is not decoder confirmation. |
 | POST `/api/local-playback/sessions/<id>/heartbeat` | Renew a nonterminal session's 30-second lease. Send every five seconds. |
 
 Create:
@@ -47,6 +47,10 @@ Create:
 
 Title is required; artist/album default to empty. Duration and cover are
 optional; omit unknown duration. Tags are at most 255 UTF-8 bytes, URLs 383 bytes.
+Set the optional top-level `seekable` boolean only when the client serves seek
+responses for this file and capabilities include `seek`. Seekable sessions
+require a positive duration within signed 32-bit milliseconds and a query-free
+audio URL.
 Canonical literal IPv4 HTTP URLs must match the actual TCP peer (forwarded
 headers are ignored), with the same effective audio/cover port/origin. They
 require a path and reject loopback, unspecified, multicast/reserved high IPs,
@@ -72,7 +76,12 @@ Command body (session ID comes from the path):
 Heartbeat takes only `boot_id` and `generation`. IDs are 1..64 ASCII
 alphanumeric/dot/underscore/hyphen bytes. Reusing an ID with changed content is
 `id_conflict`. Create IDs are retained with bounded session history. Control IDs
-stay for the session: 127 distinct pause/resume IDs plus a reserved Stop ID.
+stay for the session: 127 distinct pause/resume/seek IDs plus a reserved Stop ID.
+Use `"action":"seek"` with an integer `target_ms` below the file duration.
+One seek may be pending per session. Status exposes `seek_id` and `seek_state`
+(`pending`, `applied`, or `failed`) once a seek is queued. On `applied`,
+`position_ms` uses the effective stream start and decoder elapsed time. Stop
+and heartbeats remain available during a seek.
 Capabilities advertise the limit; further new controls return `command_limit`.
 Accepted retries remain safe, and Stop remains available when ordinary queue
 capacity or the pause/resume ID budget is exhausted.
@@ -107,11 +116,13 @@ Both internal routes require actual loopback plus `X-Remote-Capability`:
 
 - GET `/api/internal/local-playback/commands`: API version/boot ID and up to four
   commands with full tuple, internal sequence, fixed action (start/pause/play/
-  stop/heartbeat), remaining lease_ms and validated track fields for Start.
+  stop/heartbeat/seek), remaining lease_ms and validated track fields for Start.
+  Seek includes `target_ms`; its queue sequence also identifies the attempt.
   Fetch is non-destructive.
 - POST `/api/internal/local-playback/events`: boot_id, session_id, generation,
   sequence, state, position_ms, optional terminal_reason. Sequence acknowledges
   one exact queued command; zero is an unsolicited status sample.
+  Optional `seek_sequence` and `seek_state` report the asynchronous outcome.
 
 The bridge serializes requests/events, deduplicates side effects, guards late
 callbacks with tokens, closes timed-out sockets after five seconds and uses the

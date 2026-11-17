@@ -17,7 +17,8 @@ typedef enum {
     LP_COMPLETED, LP_STOPPED, LP_FAILED, LP_PREEMPTED, LP_EXPIRED
 } LPState;
 
-typedef enum { LP_START, LP_PAUSE, LP_PLAY, LP_STOP, LP_HEARTBEAT } LPAction;
+typedef enum { LP_START, LP_PAUSE, LP_PLAY, LP_STOP, LP_HEARTBEAT, LP_SEEK } LPAction;
+typedef enum { LP_SEEK_NONE, LP_SEEK_PENDING, LP_SEEK_APPLIED, LP_SEEK_FAILED } LPSeekState;
 
 typedef struct {
     char boot_id[LP_ID_SIZE], session_id[LP_ID_SIZE];
@@ -29,6 +30,7 @@ typedef struct {
     char audio_url[384], format[5];
     char title[256], artist[256], album[256], artwork_url[384];
     uint64_t duration_ms; /* zero means unknown */
+    int seekable;
 } LPRequest;
 
 typedef struct {
@@ -36,6 +38,8 @@ typedef struct {
     LPState state;
     uint64_t revision, position_ms;
     char terminal_reason[32];
+    char seek_id[LP_ID_SIZE];
+    LPSeekState seek_state;
 } LPStatus;
 
 typedef struct {
@@ -44,11 +48,13 @@ typedef struct {
     LPAction action;
     LPRequest request; /* populated only for LP_START */
     uint32_t lease_ms; /* remaining lease at delivery, never a fresh 30 seconds */
+    uint64_t target_ms;
 } LPCommand;
 
 typedef enum {
     LP_OK, LP_INVALID, LP_UNSUPPORTED_FORMAT, LP_STALE_SESSION,
-    LP_CONFLICT, LP_QUEUE_FULL, LP_COMMAND_LIMIT, LP_NOT_READY
+    LP_CONFLICT, LP_QUEUE_FULL, LP_COMMAND_LIMIT, LP_NOT_READY,
+    LP_SEEK_UNAVAILABLE, LP_SEEK_IN_PROGRESS
 } LPResult;
 
 typedef struct LocalPlayback LocalPlayback;
@@ -74,6 +80,8 @@ LPResult local_playback_lookup(LocalPlayback *p, uint64_t principal,
 LPResult local_playback_control(LocalPlayback *p, uint64_t principal,
     const LPIdentity *identity, const char *command_id, LPAction action,
     uint64_t now, LPStatus *out);
+LPResult local_playback_seek(LocalPlayback *p, uint64_t principal, const LPIdentity *identity,
+    const char *command_id, uint64_t target_ms, uint64_t now, LPStatus *out);
 LPResult local_playback_heartbeat(LocalPlayback *p, uint64_t principal,
     const LPIdentity *identity, uint64_t now, LPStatus *out);
 void local_playback_tick(LocalPlayback *p, uint64_t now);
@@ -87,5 +95,8 @@ size_t local_playback_commands(LocalPlayback *p, uint64_t now,
 LPResult local_playback_event(LocalPlayback *p, const LPIdentity *identity,
     uint64_t acknowledged_sequence, LPState state, uint64_t position_ms,
     const char *terminal_reason, uint64_t now);
+LPResult local_playback_event_with_seek(LocalPlayback *p, const LPIdentity *identity,
+    uint64_t acknowledged_sequence, LPState state, uint64_t position_ms,
+    const char *terminal_reason, uint64_t seek_sequence, LPSeekState seek_state, uint64_t now);
 
 #endif

@@ -150,14 +150,20 @@ static int identity(struct mg_str boot, struct mg_str session, struct mg_str gen
         number(generation, 1, &id->generation);
 }
 
+static const char *const seek_states[] = {"", "pending", "applied", "failed"};
+
 static void status_reply(struct mg_connection *c, int code, const LPStatus *s)
 {
     char body[1024];
-    mg_snprintf(body, sizeof body, "{\"api_version\":1,\"boot_id\":%m,\"session_id\":%m,"
-        "\"generation\":%llu,\"revision\":%llu,\"state\":%m,\"position_ms\":%llu,\"terminal_reason\":%m}",
+    size_t used = mg_snprintf(body, sizeof body, "{\"api_version\":1,\"boot_id\":%m,\"session_id\":%m,"
+        "\"generation\":%llu,\"revision\":%llu,\"state\":%m,\"position_ms\":%llu,\"terminal_reason\":%m",
         MG_ESC(s->identity.boot_id), MG_ESC(s->identity.session_id), (unsigned long long)s->identity.generation,
         (unsigned long long)s->revision, MG_ESC(local_playback_state_name(s->state)),
         (unsigned long long)s->position_ms, MG_ESC(s->terminal_reason));
+    if (s->seek_state != LP_SEEK_NONE)
+        used += mg_snprintf(body + used, sizeof body - used, ",\"seek_id\":%m,\"seek_state\":%m",
+            MG_ESC(s->seek_id), MG_ESC(seek_states[s->seek_state]));
+    snprintf(body + used, sizeof body - used, "}");
     reply(c, code, body);
 }
 
@@ -198,12 +204,13 @@ int local_playback_http_headers(struct mg_connection *c, struct mg_http_message 
 
 static int create(struct mg_connection *c, struct mg_http_message *m, uint64_t principal, uint64_t now)
 {
-    static const char *const fields[] = {"api_version", "request_id", "audio_url", "format", "track"};
+    static const char *const fields[] = {"api_version", "request_id", "audio_url", "format", "track", "seekable"};
     static const char *const tags[] = {"title", "artist", "album", "duration_ms", "artwork_url"};
-    struct mg_str v[5], t[5];
+    struct mg_str v[6], t[5];
     LPRequest r = {0}; LPStatus s; LPResult res; uint64_t version;
     char peer[32];
-    if (c->rem.is_ip6 || !object(m->body, fields, 5, v) || !number(v[0], 1, &version) || version != 1 ||
+    if (c->rem.is_ip6 || !object(m->body, fields, 6, v) || !number(v[0], 1, &version) || version != 1 ||
+        (v[5].len && !eq(v[5], "true") && !eq(v[5], "false")) ||
         !string(v[1], r.request_id, sizeof r.request_id, 0) ||
         !string(v[2], r.audio_url, sizeof r.audio_url, 0) || !string(v[3], r.format, sizeof r.format, 0) ||
         !object(v[4], tags, 5, t) || !string(t[0], r.title, sizeof r.title, 0) ||
@@ -211,6 +218,7 @@ static int create(struct mg_connection *c, struct mg_http_message *m, uint64_t p
         (t[3].len && !number(t[3], 1, &r.duration_ms)) || !string(t[4], r.artwork_url, sizeof r.artwork_url, 1)) {
         error(c, 400, "invalid_request"); return 1;
     }
+    r.seekable = eq(v[5], "true");
     snprintf(peer, sizeof peer, "%u.%u.%u.%u", c->rem.ip[0], c->rem.ip[1], c->rem.ip[2], c->rem.ip[3]);
     res = local_playback_create(playback, principal, peer, &r, now, &s);
     if (res != LP_OK) result(c, res); else status_reply(c, 202, &s);
@@ -222,18 +230,21 @@ static void commands(struct mg_connection *c, uint64_t now)
     LPCommand batch[4];
     size_t n = local_playback_commands(playback, now, batch, 4), used;
     char *body = malloc(48000);
-    static const char *actions[] = {"start", "pause", "play", "stop", "heartbeat"};
+    static const char *actions[] = {"start", "pause", "play", "stop", "heartbeat", "seek"};
     if (!body) { error(c, 503, "bridge_unavailable"); return; }
     used = mg_snprintf(body, 48000, "{\"api_version\":1,\"boot_id\":%m,\"commands\":[", MG_ESC(local_playback_boot_id(playback)));
     for (size_t i = 0; i < n; i++) {
         LPCommand *cmd = &batch[i]; LPRequest *r = &cmd->request;
         used += mg_snprintf(body + used, 48000 - used, "%s{\"boot_id\":%m,\"session_id\":%m,\"generation\":%llu,"
             "\"sequence\":%llu,\"action\":%m,\"lease_ms\":%u,\"audio_url\":%m,\"format\":%m,"
-            "\"track\":{\"title\":%m,\"artist\":%m,\"album\":%m,\"duration_ms\":%llu,\"artwork_url\":%m}}",
+            "\"track\":{\"title\":%m,\"artist\":%m,\"album\":%m,\"duration_ms\":%llu,\"artwork_url\":%m}",
             i ? "," : "", MG_ESC(cmd->identity.boot_id), MG_ESC(cmd->identity.session_id),
             (unsigned long long)cmd->identity.generation, (unsigned long long)cmd->sequence,
             MG_ESC(actions[cmd->action]), cmd->lease_ms, MG_ESC(r->audio_url), MG_ESC(r->format),
             MG_ESC(r->title), MG_ESC(r->artist), MG_ESC(r->album), (unsigned long long)r->duration_ms, MG_ESC(r->artwork_url));
+        if (cmd->action == LP_SEEK)
+            used += mg_snprintf(body + used, 48000 - used, ",\"target_ms\":%llu", (unsigned long long)cmd->target_ms);
+        body[used++] = '}';
     }
     snprintf(body + used, 48000 - used, "]}");
     reply(c, 200, body);
@@ -242,16 +253,22 @@ static void commands(struct mg_connection *c, uint64_t now)
 
 static void event(struct mg_connection *c, struct mg_http_message *m, uint64_t now)
 {
-    static const char *const fields[] = {"boot_id", "session_id", "generation", "sequence", "state", "position_ms", "terminal_reason"};
-    struct mg_str v[7]; LPIdentity id; uint64_t seq, position; char state[16], reason[32];
-    LPState parsed; LPResult res;
-    if (!object(m->body, fields, 7, v) || !identity(v[0], v[1], v[2], &id) ||
+    static const char *const fields[] = {"boot_id", "session_id", "generation", "sequence", "state", "position_ms", "terminal_reason", "seek_sequence", "seek_state"};
+    struct mg_str v[9]; LPIdentity id; uint64_t seq, position, seek_seq = 0; char state[16], reason[32], seek[16];
+    LPState parsed; LPResult res; LPSeekState seek_state = LP_SEEK_NONE;
+    if (!object(m->body, fields, 9, v) || !identity(v[0], v[1], v[2], &id) ||
         !number(v[3], 0, &seq) || !string(v[4], state, sizeof state, 0) ||
-        !number(v[5], 0, &position) || !string(v[6], reason, sizeof reason, 1)) {
+        !number(v[5], 0, &position) || !string(v[6], reason, sizeof reason, 1) ||
+        (!!v[7].len != !!v[8].len) ||
+        (v[7].len && (!number(v[7], 1, &seek_seq) || !string(v[8], seek, sizeof seek, 0)))) {
         error(c, 400, "invalid_request"); return;
     }
+    if (seek_seq) {
+        for (seek_state = LP_SEEK_PENDING; seek_state <= LP_SEEK_FAILED; seek_state++)
+            if (!strcmp(seek, seek_states[seek_state])) break;
+    }
     for (parsed = LP_ACCEPTED; parsed <= LP_EXPIRED; parsed++) if (!strcmp(state, local_playback_state_name(parsed))) break;
-    res = local_playback_event(playback, &id, seq, parsed, position, reason, now);
+    res = local_playback_event_with_seek(playback, &id, seq, parsed, position, reason, seek_seq, seek_state, now);
     if (res != LP_OK) result(c, res); else reply(c, 200, "{\"ok\":true}");
 }
 
@@ -291,7 +308,7 @@ int local_playback_http_handle(struct mg_connection *c, struct mg_http_message *
     if (eq(m->uri, "/api/local-playback/capabilities") && eq(m->method, "GET")) {
         char b[512];
         mg_snprintf(b, sizeof b, "{\"api_version\":1,\"boot_id\":%m,\"ready\":%s,\"bridge\":\"on_demand\","
-            "\"formats\":[\"mp3\",\"flac\"],\"controls\":[\"pause\",\"play\",\"stop\"],\"command_limit\":127,\"lease_ms\":30000}",
+            "\"formats\":[\"mp3\",\"flac\"],\"controls\":[\"pause\",\"play\",\"stop\",\"seek\"],\"command_limit\":127,\"lease_ms\":30000}",
             MG_ESC(local_playback_boot_id(playback)), readonly || backup_busy() || firmware_remote_locked() ? "false" : "true");
         reply(c, 200, b); return 1;
     }
@@ -305,13 +322,13 @@ int local_playback_http_handle(struct mg_connection *c, struct mg_http_message *
         if (!slash && eq(m->method, "GET")) {
             res = local_playback_lookup(playback, principal, sid, now, &s);
         } else if (slash && write) {
-            static const char *const fields[] = {"boot_id", "generation", "command_id", "action"};
-            struct mg_str v[4]; LPIdentity id; char cid[LP_ID_SIZE], action[16];
+            static const char *const fields[] = {"boot_id", "generation", "command_id", "action", "target_ms"};
+            struct mg_str v[5]; LPIdentity id; char cid[LP_ID_SIZE], action[16]; uint64_t target;
             struct mg_str suffix = mg_str_n(slash, m->uri.len - (size_t)(slash - m->uri.buf));
             int heartbeat = eq(suffix, "/heartbeat");
             if (!heartbeat && !eq(suffix, "/commands")) { error(c, 404, "not_found"); return 1; }
             memset(&id, 0, sizeof id); strcpy(id.session_id, sid);
-            if (!object(m->body, fields, heartbeat ? 2 : 4, v) ||
+            if (!object(m->body, fields, heartbeat ? 2 : 5, v) ||
                 !string(v[0], id.boot_id, sizeof id.boot_id, 0) || !number(v[1], 1, &id.generation)) {
                 error(c, 400, "invalid_request"); return 1;
             }
@@ -320,7 +337,12 @@ int local_playback_http_handle(struct mg_connection *c, struct mg_http_message *
                 LPAction a;
                 if (!string(v[2], cid, sizeof cid, 0) || !string(v[3], action, sizeof action, 0)) { error(c, 400, "invalid_request"); return 1; }
                 a = !strcmp(action, "pause") ? LP_PAUSE : !strcmp(action, "play") ? LP_PLAY : !strcmp(action, "stop") ? LP_STOP : LP_START;
-                res = local_playback_control(playback, principal, &id, cid, a, now, &s);
+                if (!strcmp(action, "seek")) {
+                    if (!number(v[4], 0, &target)) { error(c, 400, "invalid_request"); return 1; }
+                    res = local_playback_seek(playback, principal, &id, cid, target, now, &s);
+                } else if (v[4].len) {
+                    error(c, 400, "invalid_request"); return 1;
+                } else res = local_playback_control(playback, principal, &id, cid, a, now, &s);
             }
         } else { error(c, 405, "method_not_allowed"); return 1; }
         if (res != LP_OK) result(c, res); else status_reply(c, write ? 202 : 200, &s);
