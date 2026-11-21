@@ -24,7 +24,7 @@ local HttpTrace = require("applets.StandaloneBase.HttpTrace")
 local FirmwareUpdates = require("applets.StandaloneBase.FirmwareUpdates")
 local AlarmPlayback = require("applets.StandaloneBase.AlarmPlayback")
 local io, os, tonumber, tostring = io, os, tonumber, tostring
-local ipairs, pairs, math, pcall, string = ipairs, pairs, math, pcall, string
+local ipairs, pairs, math, pcall, string, table = ipairs, pairs, math, pcall, string, table
 local appletManager = appletManager
 local jnt = jnt
 module(..., Framework.constants)
@@ -68,25 +68,31 @@ local function patchArtworkRouting()
     return ok
 end
 
--- mysqueezebox.com has been retired, but older SqueezePlay builds can retain
--- its SlimServer object and continuously retry its Comet connection.  Besides
--- wasting resources, those retries make the Radio show a misleading
--- "Connecting to Standalone Base" overlay while the loopback server is fine.
--- Disconnect only the retired cloud object; never touch the local LMS object.
-local function suppressRetiredCloudServer()
-    for _,server in SlimServer:iterate() do
-        local ok,name=pcall(function() return server:getName() end)
-        if ok and name == "mysqueezebox.com" then
-            -- UI code can call connect() again after a normal disconnect.
-            -- Shadow the instance methods so the retired service stays inert.
-            if not server._standaloneBaseCloudBlocked then
-                server._standaloneBaseCloudBlocked=true
-                server.connect=function() return nil end
-                server.reconnect=function() return nil end
-            end
-            pcall(function() server:disconnect() end)
-        end
+-- Stock discovery can recreate the retired cloud server. Block its connect
+-- methods and cancel any Comet retry queued before this applet saw it.
+local function suppressRetiredCloudServer(server)
+    if server.id ~= "mysqueezebox.com" or server._standaloneBaseCloudBlocked then return end
+    server._standaloneBaseCloudBlocked=true
+    server.connect=function() end
+    server.reconnect=server.connect
+    pcall(server.disconnect, server)
+    -- SlimServer may already report disconnected while Comet's timer is pending.
+    local comet=server.comet
+    if comet then
+        comet:disconnect()
+        if comet.reconnect_timer then comet.reconnect_timer:stop() end
     end
+    migrationLog:info("StandaloneBase: disabled retired mysqueezebox.com retries")
+end
+
+local function suppressRetiredCloudServers()
+    for _,server in SlimServer:iterate() do
+        suppressRetiredCloudServer(server)
+    end
+end
+
+function notify_serverNew(self, server)
+    suppressRetiredCloudServer(server)
 end
 
 local function redirectBootstrapServer()
@@ -195,7 +201,8 @@ function init(self)
         migrationLog:error("StandaloneBase: unsupported board; services not started")
         return
     end
-    if platform.name == "fab4" then
+    -- A Jive-only restart may find the Base daemon still listening.
+    if platform.name == "fab4" and not alive(SERVICES[2]) then
         local conflicts=Platform.portConflicts()
         if #conflicts > 0 then
             migrationLog:error("StandaloneBase: ports occupied: ", table.concat(conflicts,", "),
@@ -210,7 +217,8 @@ function init(self)
     patchArtworkRouting()
     HttpTrace.apply()
     InstallerCompat.apply()
-    suppressRetiredCloudServer()
+    jnt:subscribe(self)
+    suppressRetiredCloudServers()
     self.failures={}; self.backoff={}
     launch(SERVICES[1])
     refreshConfig()
@@ -245,7 +253,7 @@ function startServices(self)
 end
 function supervise(self)
     if self.firmwareUpdates and self.firmwareUpdates:busy() then return end
-    suppressRetiredCloudServer()
+    suppressRetiredCloudServers()
     redirectLiveBootstrapServer()
     connectToLocalServer()
     for _,s in ipairs(SERVICES) do
@@ -401,6 +409,7 @@ function getStandaloneStorageStatus(self) return storage:getStorageStatus() end
 function getStandaloneStoragePreparation(self) return storage:getStoragePreparation() end
 function verifyStandaloneStorage(self) return storage:verifyStorage() end
 function free(self)
+    jnt:unsubscribe(self)
     if self.firmwareUpdates then self.firmwareUpdates:stop(); self.firmwareUpdates=nil end
     if self.monitor then self.monitor:stop() end
     if self.storageRecoveryTimer then self.storageRecoveryTimer:stop(); self.storageRecoveryTimer=nil end
