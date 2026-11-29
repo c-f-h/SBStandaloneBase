@@ -1061,7 +1061,7 @@ request_responses(const char *body, const sb_config *cfg, char *out, size_t cap)
 
 	const char *p = body, *next;
 	size_t used = 1;
-	char id[32], id_field[48], reply[160], msg[20000], data[18000];
+	char id[32], id_field[48], channel[32], reply[160], msg[20000], data[18000];
 	out[0] = '[';
 	out[1] = 0;
 
@@ -1080,6 +1080,24 @@ request_responses(const char *body, const sb_config *cfg, char *out, size_t cap)
 			 id[0] ? "\"id\":" : "",
 			 id,
 			 id[0] ? "," : "");
+		/* Stock Comet retains each unsubscribe in sent_reqs until it
+		 * receives an acknowledgement with the matching request ID. */
+		if (before(p, "\"channel\"", next) &&
+		    json_string(p, "\"channel\"", channel, sizeof channel) &&
+		    (!strcmp(channel, "/slim/unsubscribe") ||
+		     !strcmp(channel, "/meta/unsubscribe"))) {
+			if (before(p, "\"unsubscribe\"", next))
+				unregister_playerstatus(p);
+			snprintf(msg,
+				 sizeof msg,
+				 "{%s\"channel\":\"%s\","
+				 "\"successful\":true}",
+				 id_field,
+				 channel);
+			add_json(out, cap, &used, msg);
+			p = next;
+			continue;
+		}
 		if (before(p, "\"response\"", next))
 			json_string(p, "\"response\"", reply, sizeof reply);
 		if (!reply[0]) {
@@ -1560,7 +1578,6 @@ static void handle_http(client *c, const sb_config *cfg)
 			    !strcmp(clients[i].client_id, cid))
 				close_client(&clients[i]);
 	} else {
-		unregister_playerstatus(body);
 		request_responses(body, cfg, response, sizeof response);
 	}
 

@@ -341,11 +341,12 @@ try:
     assert inherited["item_loop"][0]["params"]["track_id"] == -1
     current = subscribe(first_id)
     assert current["item_loop"][0]["params"]["track_id"] == -1
-    status, _ = post({
+    status, events = post({
         "channel": "/slim/unsubscribe", "clientId": first_id, "id": 9,
         "data": {"unsubscribe": f"/{first_id}/slim/playerstatus/{PLAYER}"},
     })
     assert status == 200
+    assert events == [{"channel": "/slim/unsubscribe", "id": 9, "successful": True}]
     status, _ = post({}, "/test/next-track")
     assert status == 200
     replacement.assert_no_playerstatus()

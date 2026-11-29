@@ -109,6 +109,8 @@ if(LUA_EXECUTABLE)
   add_test(NAME server_migration_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/comet/test_server_migration.lua
     ${CMAKE_SOURCE_DIR})
+  add_test(NAME comet_replay_lua COMMAND ${LUA_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/comet/test_replay.lua ${CMAKE_SOURCE_DIR})
   add_test(NAME network_address_lua COMMAND ${LUA_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/comet/test_network_address.lua
     ${CMAKE_SOURCE_DIR})

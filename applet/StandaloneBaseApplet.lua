@@ -16,6 +16,7 @@ local TimeSync = require("applets.StandaloneBase.TimeSync")
 local RemoteBridge = require("applets.StandaloneBase.RemoteBridge")
 local LocalPlaybackBridge = require("applets.StandaloneBase.LocalPlaybackBridge")
 local ServerMigration = require("applets.StandaloneBase.ServerMigration")
+local CometReplay = require("applets.StandaloneBase.CometReplay")
 local NetworkAddress = require("applets.StandaloneBase.NetworkAddress")
 local ImageRender = require("applets.StandaloneBase.ImageRender")
 local Artwork = require("applets.StandaloneBase.Artwork")
@@ -93,6 +94,7 @@ end
 
 function notify_serverNew(self, server)
     suppressRetiredCloudServer(server)
+    if server.id == ServerMigration.LOCAL_UUID then CometReplay.bind(server.comet) end
 end
 
 local function redirectBootstrapServer()
@@ -142,6 +144,7 @@ local function connectToLocalServer()
         if server.id == ServerMigration.LOCAL_UUID then localServer=server; break end
     end
     if not localServer then return false end
+    CometReplay.bind(localServer.comet)
     pcall(function() localServer:connect() end)
     local ok,player=pcall(function() return appletManager:callService("getCurrentPlayer") end)
     if not ok or not player then return false end

@@ -55,9 +55,10 @@ local lan={id="external-lms", getName=function() return "mysqueezebox.com" end,
     connect=function() lanConnects=lanConnects+1 end}
 local suppressSource=assert(appletSource:match("(local function suppressRetiredCloudServer%b().-)local function redirectBootstrapServer"))
 local suppressed=0
-local suppress, serverNew=assert(loadstring("local SlimServer,migrationLog=...; "..suppressSource
+local suppress, serverNew=assert(loadstring("local SlimServer,migrationLog,ServerMigration,CometReplay=...; "..suppressSource
     .." return suppressRetiredCloudServers,notify_serverNew"))(
-    {iterate=function() return ipairs({cloud,lan}) end}, {info=function() suppressed=suppressed+1 end})
+    {iterate=function() return ipairs({cloud,lan}) end}, {info=function() suppressed=suppressed+1 end},
+    migration, {bind=function() end})
 suppress()
 suppress()
 cloud:connect()
@@ -107,8 +108,8 @@ local servers={iterate=function()
     local done=false
     return function() if not done then done=true;return 1,localServer end end
 end}
-local connect=assert(loadstring("local appletManager,Player,SlimServer,ServerMigration,migrationLog=...; local checkedInitialPlayerSelection=false; "
-    ..connectSource.." return connectToLocalServer"))(manager,players,servers,migration,{info=function() end})
+local connect=assert(loadstring("local appletManager,Player,SlimServer,ServerMigration,migrationLog,CometReplay=...; local checkedInitialPlayerSelection=false; "
+    ..connectSource.." return connectToLocalServer"))(manager,players,servers,migration,{info=function() end}, {bind=function() end})
 assert(connect() and current==localPlayer and recovered==1)
 assert(connect() and recovered==1)
 -- A later genuine user selection must not be pulled back to Base by supervise.

@@ -59,7 +59,7 @@ APPLET_FILES = {
     "StandaloneBaseApplet.lua", "StandaloneBaseMeta.lua", "Platform.lua",
     "StorageManager.lua", "ExtendedStorageState.lua", "TimeSync.lua", "TimeResolver.lua",
     "RemoteBridge.lua", "LocalPlaybackBridge.lua", "ServerMigration.lua", "NetworkAddress.lua", "ImageRender.lua",
-    "ArtworkUrlNormalizer.lua", "Artwork.lua", "InstallerCompat.lua", "HttpTrace.lua",
+    "ArtworkUrlNormalizer.lua", "Artwork.lua", "InstallerCompat.lua", "HttpTrace.lua", "CometReplay.lua",
     "FirmwareUpdates.lua", "AlarmPlayback.lua", "InstallerTransaction.lua", "strings.txt", "build-target",
 }
 
