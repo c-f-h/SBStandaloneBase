@@ -1,6 +1,7 @@
 local oo = require("loop.simple")
 local Applet = require("jive.Applet")
 local Framework = require("jive.ui.Framework")
+local EVENT_IR_DOWN = jive.ui.EVENT_IR_DOWN
 local SimpleMenu = require("jive.ui.SimpleMenu")
 local Textarea = require("jive.ui.Textarea")
 local Window = require("jive.ui.Window")
@@ -24,7 +25,7 @@ local InstallerCompat = require("applets.StandaloneBase.InstallerCompat")
 local HttpTrace = require("applets.StandaloneBase.HttpTrace")
 local FirmwareUpdates = require("applets.StandaloneBase.FirmwareUpdates")
 local AlarmPlayback = require("applets.StandaloneBase.AlarmPlayback")
-local io, os, tonumber, tostring = io, os, tonumber, tostring
+local io, os, tonumber, tostring, type = io, os, tonumber, tostring, type
 local ipairs, pairs, math, pcall, string, table = ipairs, pairs, math, pcall, string, table
 local appletManager = appletManager
 local jnt = jnt
@@ -41,6 +42,29 @@ local SERVICES = {
 }
 local started = false
 local checkedInitialPlayerSelection = false
+local IR_VOLUME_STEP = 3
+
+local function adjustTouchRemoteVolume()
+    local ok, volume = pcall(appletManager.callService, appletManager, "getAudioVolumeManager")
+    local accelerator = ok and type(volume) == "table" and volume.irAccel
+    if not accelerator or type(accelerator.event) ~= "function" then
+        migrationLog:warn("StandaloneBase: infrared volume handler unavailable")
+        return
+    end
+
+    -- Let the stock handler update its repeat timing before changing the tap step.
+    local originalEvent = accelerator.event
+    local function volumeEvent(self, event, ...)
+        local delta = originalEvent(self, event, ...)
+        if event:getType() == EVENT_IR_DOWN then return delta * IR_VOLUME_STEP end
+        return delta
+    end
+    accelerator.event = volumeEvent
+    migrationLog:info("StandaloneBase: Touch infrared volume step set to ", IR_VOLUME_STEP)
+    return function()
+        if accelerator.event == volumeEvent then accelerator.event = originalEvent end
+    end
+end
 
 function getStandaloneImageURL(self, url, width, height, mime)
     return ImageRender.artworkUrl(url, width, height, mime)
@@ -220,6 +244,7 @@ function init(self)
     patchArtworkRouting()
     HttpTrace.apply()
     InstallerCompat.apply()
+    if platform.name == "fab4" then self.restoreTouchRemoteVolume = adjustTouchRemoteVolume() end
     jnt:subscribe(self)
     suppressRetiredCloudServers()
     self.failures={}; self.backoff={}
@@ -413,6 +438,7 @@ function getStandaloneStoragePreparation(self) return storage:getStoragePreparat
 function verifyStandaloneStorage(self) return storage:verifyStorage() end
 function free(self)
     jnt:unsubscribe(self)
+    if self.restoreTouchRemoteVolume then self.restoreTouchRemoteVolume(); self.restoreTouchRemoteVolume=nil end
     if self.firmwareUpdates then self.firmwareUpdates:stop(); self.firmwareUpdates=nil end
     if self.monitor then self.monitor:stop() end
     if self.storageRecoveryTimer then self.storageRecoveryTimer:stop(); self.storageRecoveryTimer=nil end
